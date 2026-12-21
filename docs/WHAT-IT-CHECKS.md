@@ -1,0 +1,27 @@
+# What gitsos checks
+
+Severity: **STUCK** git is blocked until you act. **CAREFUL** work could be lost. **TIP** worth knowing.
+Every command is labelled `safe`, `rewrites history` (moves a branch; the old position stays in the reflog) or
+`can lose uncommitted work`.
+
+| id | severity | trigger (read from) | options offered |
+|---|---|---|---|
+| `index-lock` | STUCK | `.git/index.lock` exists | delete it (safe if no git process is running) |
+| `rebase` | STUCK | `rebase-merge/` or `rebase-apply/` in the git dir | continue, skip, abort. Step number from `msgnum`/`end`. |
+| `merge` | STUCK | `MERGE_HEAD` | finish (resolve, `git add`, `git commit`), abort |
+| `cherry-pick` | STUCK | `CHERRY_PICK_HEAD` | continue, abort |
+| `revert` | STUCK | `REVERT_HEAD` | continue, abort |
+| `am` | STUCK | `rebase-apply/applying` | continue, skip, abort |
+| `bisect` | STUCK | `BISECT_LOG` | `git bisect reset` |
+| `detached-head` | CAREFUL if commits exist that no branch/tag/remote has, else TIP | `HEAD` is not a branch | save to a new branch, or go back to the previous branch (taken from the reflog) |
+| `lost-commits` | CAREFUL | commits in the HEAD reflog (last 30 days) that no ref can reach (`git rev-list <shas> --not --all`), minus old copies of amended/rebased commits | put it on a new branch; or move the current branch to it |
+| `dropped-stash` | CAREFUL | `--deep`: unreachable commits with 2+ parents and a `WIP on`/`On` subject (`git fsck`) | `git stash apply <sha>` |
+| `diverged` | CAREFUL | ahead and behind upstream | `pull --rebase`, `pull --no-rebase`. Warns against `push --force`. |
+| `behind` | TIP | behind upstream only | `git pull --ff-only` |
+| `commits-on-main` | TIP | on `main`/`master`, ahead of upstream, not behind | move commits to a new branch and reset `main` |
+| `no-upstream` | TIP | branch with commits, a remote exists, no upstream | `git push -u` |
+| `staged` | TIP | staged files, nothing else going on | `git restore --staged` |
+| `last-action` | TIP | newest HEAD reflog entry, less than 24 h old: commit (unpushed), amend, merge/pull, rebase finish, cherry-pick/revert, reset, switch | the matching undo |
+
+Quiet by design: an in-progress rebase does not also report a "detached HEAD" or "lost commits"; a plain
+commit that is already pushed produces no tip; old copies from amend/rebase are not "lost".
