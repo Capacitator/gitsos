@@ -14,6 +14,7 @@ cd my-broken-repo
 gitsos                                                     # also works as: git sos
 ```
 
+- **On Windows**, paste suggested commands into PowerShell. On macOS and Linux, use a POSIX shell.
 - **Read-only.** It never changes your repo, not even the index. It prints commands; you decide what to run.
   A test checks that no file in `.git` changes, and the code can only call a whitelist of read-only git commands.
 - **Plain Python 3.9+, no dependencies, no network, no AI, no account.** Works offline.

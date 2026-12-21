@@ -5,6 +5,7 @@ when pasted as-is; tests/test_fixes.py runs them against real repositories.
 """
 from __future__ import annotations
 
+import os
 import shlex
 from typing import List
 
@@ -15,6 +16,11 @@ DEFAULT_BRANCHES = ("main", "master")
 
 
 def q(s: str) -> str:
+    if os.name == "nt":
+        # PowerShell also treats typographic single quotes as delimiters.
+        for quote in "'\u2018\u2019\u201a\u201b":
+            s = s.replace(quote, quote * 2)
+        return "'" + s + "'"
     return shlex.quote(s)
 
 
@@ -32,13 +38,14 @@ def index_lock(r: Repo) -> List[Finding]:
     if not r.exists("index.lock"):
         return []
     p = r.display_path("index.lock")
+    remove = "Remove-Item -LiteralPath " if os.name == "nt" else "rm "
     return [Finding(
         "index-lock", STUCK, "A leftover lock file is blocking git",
         "git says \"Unable to create '.../index.lock': File exists\" when a lock file is left behind, "
         "usually after a crash or a killed git command. If no other git command or editor is "
         "running in this repository right now, the file is safe to delete.",
         [Option("remove-lock", "Delete the stale lock file", SAFE,
-                [Step("rm " + q(p), "only do this when no other git process is running")])],
+                [Step(remove + q(p), "only do this when no other git process is running")])],
     )]
 
 
