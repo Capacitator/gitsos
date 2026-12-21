@@ -103,6 +103,7 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
 
 def render_json(r: Repo, findings: List[Finding]) -> str:
     return json.dumps({
+        "schema_version": 1,
         "branch": r.branch,
         "head": r.head,
         "upstream": r.upstream,
