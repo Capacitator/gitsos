@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gitsos"
+version = "0.1.0"
+description = "Stuck in git? gitsos reads your repo's state and tells you what happened and what to type. Read-only."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["git", "undo", "reflog", "rebase", "merge-conflict", "beginners", "cli"]
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Version Control :: Git",
+  "Environment :: Console",
+]
+dependencies = []
+
+[project.scripts]
+gitsos = "gitsos.cli:main"
+git-sos = "gitsos.cli:main"   # makes `git sos` work
+
+[tool.setuptools]
+packages = ["gitsos"]
