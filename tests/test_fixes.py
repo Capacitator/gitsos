@@ -1,0 +1,196 @@
+"""The promise of gitsos: every suggested command works when pasted as printed.
+
+Each test builds a broken repository, runs the suggested commands for one option, and checks
+with plain git that the problem is really gone and no work was lost.
+"""
+import os
+import unittest
+
+import helpers
+from gitsos import sandbox
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+class Fixes(helpers.SandboxCase):
+    def test_rescue_after_reset_hard(self):
+        repo = self.make("reset-hard")
+        self.run_option(repo, self.get(repo, "lost-commits"), "rescue")
+        branches = self.g(repo, "branch", "--list", "rescued-*")
+        self.assertTrue(branches)
+        name = branches.split()[-1]
+        self.assertIn("Add filters", self.g(repo, "log", "--format=%s", name))
+        self.assertIn("Add search", self.g(repo, "log", "--format=%s", name))
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_rescue_after_branch_delete(self):
+        repo = self.make("deleted-branch")
+        self.run_option(repo, self.get(repo, "lost-commits"), "rescue")
+        name = self.g(repo, "branch", "--list", "rescued-*").split()[-1]
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s", name), "Add refunds")
+
+    def test_save_detached_work(self):
+        repo = self.make("detached-work")
+        self.run_option(repo, self.get(repo, "detached-head"), "save")
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "rescued-work")
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s"), "Experiment with caching")
+        self.assertNotIn("detached-head", self.ids(repo))
+
+    def test_go_back_from_detached_head(self):
+        repo = self.make("clean")
+        self.g(repo, "checkout", "-q", "HEAD~1")
+        self.run_option(repo, self.get(repo, "detached-head"), "back")
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_move_commits_off_main(self):
+        repo = self.make("wrong-branch")
+        self.run_option(repo, self.get(repo, "commits-on-main"), "move")
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "my-feature")
+        self.assertEqual(self.g(repo, "rev-parse", "main"), self.g(repo, "rev-parse", "origin/main"))
+        self.assertEqual(self.g(repo, "rev-list", "--count", "origin/main..my-feature"), "2")
+
+    def test_move_commits_keeps_uncommitted_edits(self):
+        repo = self.make("wrong-branch")
+        sandbox.write(repo, "app.py", "edited but not committed\n")
+        self.run_option(repo, self.get(repo, "commits-on-main"), "move")
+        self.assertEqual(read(os.path.join(repo, "app.py")), "edited but not committed\n")
+
+    def test_abort_merge(self):
+        repo = self.make("merge-conflict")
+        self.run_option(repo, self.get(repo, "merge"), "abort")
+        self.assertNotIn("merge", self.ids(repo))
+        self.assertEqual(self.g(repo, "status", "--porcelain"), "")
+
+    def test_finish_merge(self):
+        repo = self.make("merge-conflict")
+        sandbox.write(repo, "app.py", "def greet():\n    return 'both'\n")
+        self.run_option(repo, self.get(repo, "merge"), "finish")
+        self.assertNotIn("merge", self.ids(repo))
+        self.assertEqual(len(self.g(repo, "log", "-1", "--format=%P").split()), 2)
+
+    def test_abort_rebase_restores_branch(self):
+        repo = self.make("rebase-conflict")
+        self.run_option(repo, self.get(repo, "rebase"), "abort")
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "feature")
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s"), "Change greeting on feature")
+        self.assertNotIn("rebase", self.ids(repo))
+
+    def test_continue_rebase(self):
+        repo = self.make("rebase-conflict")
+        sandbox.write(repo, "app.py", "def greet():\n    return 'resolved'\n")
+        self.run_option(repo, self.get(repo, "rebase"), "continue")
+        self.assertNotIn("rebase", self.ids(repo))
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "feature")
+
+    def test_skip_in_rebase(self):
+        repo = self.make("rebase-conflict")
+        self.run_option(repo, self.get(repo, "rebase"), "skip")
+        self.assertNotIn("rebase", self.ids(repo))
+
+    def test_abort_cherry_pick(self):
+        repo = self.make("cherry-pick-conflict")
+        self.run_option(repo, self.get(repo, "cherry-pick"), "abort")
+        self.assertNotIn("cherry-pick", self.ids(repo))
+
+    def test_leave_bisect(self):
+        repo = self.make("bisect")
+        self.run_option(repo, self.get(repo, "bisect"), "reset")
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_diverged_rebase_then_push_works(self):
+        repo = self.make("diverged")
+        self.run_option(repo, self.get(repo, "diverged"), "rebase")
+        self.assertNotIn("diverged", self.ids(repo))
+        self.g(repo, "push", "-q")
+
+    def test_diverged_merge_then_push_works(self):
+        repo = self.make("diverged")
+        self.run_option(repo, self.get(repo, "diverged"), "merge")
+        self.assertNotIn("diverged", self.ids(repo))
+        self.g(repo, "push", "-q")
+
+    def test_pull_when_behind(self):
+        repo = self.make("behind")
+        self.run_option(repo, self.get(repo, "behind"), "pull")
+        self.assertEqual(self.g(repo, "rev-list", "--count", "HEAD..origin/main"), "0")
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s"), "Add FAQ")
+
+    def test_remove_stale_lock(self):
+        repo = self.make("lock-file")
+        sandbox.write(repo, "x.txt", "x")
+        self.assertNotEqual(sandbox.git(repo, "add", "x.txt", check=False).returncode, 0)
+        self.run_option(repo, self.get(repo, "index-lock"), "remove-lock")
+        self.assertEqual(sandbox.git(repo, "add", "x.txt", check=False).returncode, 0)
+
+    def test_undo_amend(self):
+        repo = self.make("amended")
+        self.run_option(repo, self.get(repo, "last-action"), "undo")
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s"), "Add notes")
+
+    def test_undo_plain_commit(self):
+        repo = self.make("clean")
+        sandbox.commit(repo, "oops.py", "x\n", "Oops")
+        self.run_option(repo, self.get(repo, "last-action"), "undo")
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s"), "Add tests")
+        self.assertIn("oops.py", self.g(repo, "diff", "--cached", "--name-only"))
+
+    def test_undo_a_merge(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, "f.py", "f\n", "Feature work")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "m.py", "m\n", "Main work")
+        before = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "merge", "-q", "--no-edit", "feature")
+        self.run_option(repo, self.get(repo, "last-action"), "undo")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), before)
+
+    def test_undo_a_rebase(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, "a.py", "a\n", "Add a")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "c.py", "c\n", "Add c")
+        self.g(repo, "switch", "-q", "feature")
+        before = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "rebase", "-q", "main")
+        self.run_option(repo, self.get(repo, "last-action"), "undo")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), before)
+
+    def test_switch_back(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "other")
+        self.run_option(repo, self.get(repo, "last-action"), "back")
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_apply_dropped_stash(self):
+        repo = self.make("dropped-stash")
+        self.run_option(repo, self.get(repo, "dropped-stash", deep=True), "apply")
+        self.assertIn("half-finished idea", read(os.path.join(repo, "app.py")))
+
+    def test_unstage_keeps_edits(self):
+        repo = self.make("staged-mistake")
+        self.run_option(repo, self.get(repo, "staged"), "unstage")
+        self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+        self.assertTrue(os.path.exists(os.path.join(repo, "secrets.env")))
+
+    def test_push_new_branch(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic")
+        sandbox.commit(repo, "t.py", "t\n", "Topic")
+        self.run_option(repo, self.get(repo, "no-upstream"), "push")
+        self.assertEqual(self.g(repo, "rev-parse", "--abbrev-ref", "@{u}"), "origin/topic")
+
+    def test_filenames_with_spaces_are_quoted(self):
+        repo = self.make("clean")
+        sandbox.write(repo, "my notes.txt", "x")
+        self.g(repo, "add", "my notes.txt")
+        self.run_option(repo, self.get(repo, "staged"), "unstage")
+        self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
