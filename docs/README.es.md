@@ -2,7 +2,7 @@
 
 [English](../README.md) · **Español**
 
-**¿Atascado en git? Ejecuta `gitsos`. Lee tu repositorio, dice qué pasó en lenguaje claro y te da los comandos. Solo lectura: nunca modifica tu repo.**
+**¿Atascado en git? Ejecuta `gitsos`. Lee tu repositorio y te dice, en lenguaje claro, qué pasó y qué escribir a continuación. Solo lectura: nunca modifica tu repo.**
 
 ![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
 
@@ -31,23 +31,32 @@ pipx install gitsos     # recommended
 pip install gitsos      # also works
 ```
 
-## Qué hace
+O el binario de Windows / macOS / Linux, sin Python, desde [Releases](https://github.com/Capacitator/gitsos/releases). No está firmado, así que Windows SmartScreen y macOS Gatekeeper te avisarán la primera vez; si eso te preocupa, usa pip o el archivo `gitsos.py` de arriba, que puedes leer antes de ejecutarlo.
 
-`git status` te dice lo que *es*. gitsos te dice qué *significa* y qué hacer a continuación. Reconoce el estado en el que está tu repositorio y lo explica:
+## Demostración
 
-- **Un rebase, merge, cherry-pick o revert a medias**: en qué punto estás y cómo continuarlo o abortarlo de forma segura.
-- **HEAD detached**: por qué está pasando y cómo volver a una rama sin perder trabajo.
-- **Commits que creías perdidos**: encuentra trabajo que ya no está en ninguna rama y te dice cómo recuperarlo.
-- **Trabajo sin commitear**, en staging o sin staging, y archivos sin trackear.
-- **Una rama por detrás de su upstream**, por delante o divergida, y qué significa cada caso.
-- **Un repositorio recién inicializado** sin commits todavía.
-- Y cuando todo está bien, te lo dice: limpio y al día.
+![gitsos diagnosticando un rebase a medias](demo-rebase.svg)
 
-Todo lo que sugiere son comandos git normales que ejecutas tú. gitsos nunca los ejecuta por ti.
+![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
 
-## Solo lectura, y así se comprueba
+## Qué comprueba
 
-La afirmación «nunca modifica tu repositorio» está probada, no solo prometida. Una suite de tests ejecuta gitsos contra repositorios reales en cada estado que reconoce y comprueba que la salida de `git status`, HEAD, el index y el reflog son idénticos antes y después. La suite también audita su propio código fuente en busca de cualquier invocación de git que escriba, y falla si aparece una. Consulta [docs/EVIDENCE.md](EVIDENCE.md) para ver qué se ha verificado y cómo.
+| Estado | Qué te dice |
+|---|---|
+| Rebase, merge, cherry-pick o revert a medias | en qué punto estás y cómo continuarlo o abortarlo de forma segura |
+| Conflictos de merge | qué archivos están en conflicto y qué hacer con ellos |
+| HEAD detached | por qué está pasando y cómo volver a una rama sin perder trabajo |
+| Commits que creías perdidos | encuentra trabajo que ya no está en ninguna rama y te dice cómo recuperarlo |
+| Trabajo sin commitear | qué está en staging, qué no, y qué está sin trackear |
+| Rama por detrás / por delante / divergida | qué significa cada caso y qué comando lo resuelve |
+| Repositorio recién inicializado | todavía no hay commits y qué hacer a continuación |
+| Todo bien | limpio y al día, sin nada que hacer |
+
+Consulta [Qué comprueba](WHAT-IT-CHECKS.md) para ver la lista completa y el razonamiento detrás de cada diagnóstico.
+
+## Solo lectura, por diseño
+
+gitsos lee el estado de tu repositorio y nunca lo modifica. No ejecuta ningún comando que escriba en el repo, no envía nada a ningún sitio y no tiene dependencias: solo la biblioteca estándar de Python. Consulta [docs/EVIDENCE.md](EVIDENCE.md) para ver qué se ha verificado y cómo.
 
 ## Uso
 
@@ -57,13 +66,19 @@ gitsos --sandbox    # build toy repositories and show each diagnosis
 gitsos --help
 ```
 
-## Qué comprueba
-
-Consulta [docs/WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md) para ver la lista completa de estados que reconoce y el razonamiento detrás de cada diagnóstico.
-
 ## Contribuir
 
-Las contribuciones son bienvenidas: consulta [CONTRIBUTING.md](../CONTRIBUTING.md) y la [lista de issues para empezar](GOOD-FIRST-ISSUES.md).
+Consulta [CONTRIBUTING.md](../CONTRIBUTING.md). Las correcciones de redacción y las traducciones del README son muy bienvenidas. La [lista de issues para empezar](GOOD-FIRST-ISSUES.md) es un buen punto de partida.
+
+## Pruebas
+
+```bash
+python -m unittest discover -s tests
+```
+
+## Evidencia
+
+[docs/EVIDENCE.md](EVIDENCE.md) documenta las verificaciones que se han hecho y las que quedan pendientes.
 
 ## Licencia
 
