@@ -2,9 +2,9 @@
 
 [English](../README.md) · **Español**
 
-**Atascado en git? gitsos lee tu repositorio y te dice, en lenguaje claro, qué pasó y qué escribir a continuación. Es de solo lectura: nunca modifica tu repo.**
+**¿Atascado en git? Ejecuta `gitsos`. Lee tu repositorio, dice qué pasó en lenguaje claro y te da los comandos. Solo lectura: nunca modifica tu repo.**
 
-![gitsos diagnosticando un rebase a medias](demo-rebase.svg)
+![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
 
 ## Pruébalo en 30 segundos
 
@@ -22,7 +22,7 @@ uvx gitsos
 curl -sO https://raw.githubusercontent.com/Capacitator/gitsos/main/gitsos/gitsos.py && python3 gitsos.py
 ```
 
-Es un solo archivo, sin dependencias: solo la biblioteca estándar de Python 3.8+. ¿Quieres verlo en acción sin tocar tus propios repos? `gitsos --sandbox` crea repositorios de juguete en un directorio temporal y te muestra el diagnóstico de cada uno.
+Es un solo archivo, sin dependencias: solo la biblioteca estándar de Python 3.8+. ¿Quieres verlo en acción sin tocar tus propios repos? `gitsos --sandbox` crea repositorios de juguete en un directorio temporal y muestra el diagnóstico de cada uno.
 
 ## Instalarlo
 
