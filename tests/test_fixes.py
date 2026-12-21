@@ -186,7 +186,7 @@ class Fixes(helpers.SandboxCase):
 
     def test_filenames_with_shell_characters_are_quoted(self):
         repo = self.make("clean")
-        names = ["my notes.txt", "Pat's $notes.txt", "a & b.txt"]
+        names = ["my notes.txt", "Pat's $notes.txt", "a & b.txt", "caf\u00e9.txt"]
         for name in names:
             sandbox.write(repo, name, "x")
         self.g(repo, "add", "--", *names)
