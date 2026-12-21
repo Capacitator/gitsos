@@ -1,0 +1,352 @@
+"""The rules. Each detector reads a Repo and returns zero or more Findings.
+
+A detector must be quiet when nothing is wrong. Every suggested command must work
+when pasted as-is; tests/test_fixes.py runs them against real repositories.
+"""
+from __future__ import annotations
+
+import shlex
+from typing import List
+
+from .model import CAREFUL, HISTORY, LOSES, SAFE, STUCK, TIP, ORDER, Finding, Option, Step
+from .repo import Repo, run
+
+DEFAULT_BRANCHES = ("main", "master")
+
+
+def q(s: str) -> str:
+    return shlex.quote(s)
+
+
+def ago(seconds: float) -> str:
+    s = max(0, int(seconds))
+    for unit, n in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if s >= n:
+            v = s // n
+            return "%d %s%s ago" % (v, unit, "" if v == 1 else "s")
+    return "just now"
+
+
+# ---------------------------------------------------------------- stuck
+def index_lock(r: Repo) -> List[Finding]:
+    if not r.exists("index.lock"):
+        return []
+    p = r.display_path("index.lock")
+    return [Finding(
+        "index-lock", STUCK, "A leftover lock file is blocking git",
+        "git says \"Unable to create '.../index.lock': File exists\" when a lock file is left behind, "
+        "usually after a crash or a killed git command. If no other git command or editor is "
+        "running in this repository right now, the file is safe to delete.",
+        [Option("remove-lock", "Delete the stale lock file", SAFE,
+                [Step("rm " + q(p), "only do this when no other git process is running")])],
+    )]
+
+
+def in_progress(r: Repo) -> List[Finding]:
+    op = r.operation
+    if not op:
+        return []
+    files = r.conflicted_files()
+    fl = " ".join(q(f) for f in files[:8]) + (" ..." if len(files) > 8 else "")
+    conflict_steps = []
+    if files:
+        conflict_steps = [
+            Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
+                       "keep the version you want and delete those three marker lines"),
+            Step("git add " + fl, "tell git each file is resolved"),
+        ]
+
+    if op == "rebase":
+        prog = r.rebase_progress()
+        where = "step %d of %d" % (prog[0], prog[1]) if prog else "in the middle"
+        onbr = (" of '%s'" % prog[2]) if prog and prog[2] else ""
+        why = ("You are %s of a rebase%s. A rebase replays your commits one by one on top of another base, "
+               "and it stopped %s." % (where, onbr,
+               "because of conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s") if files else "because it needs you")
+               )
+        if files:
+            why += (" Careful: during a rebase the words are swapped. 'ours' / HEAD is the branch you are "
+                    "rebasing ONTO, and 'theirs' is YOUR commit that is being replayed.")
+        cont = [Step("git rebase --continue", "go on to the next commit")]
+        opts = [Option("continue", "Resolve the conflict and continue" if files else "Continue the rebase",
+                       SAFE, conflict_steps + cont),
+                Option("skip", "Drop just this one commit and carry on", HISTORY,
+                       [Step("git rebase --skip", "this commit's change is left out (it stays in the reflog)")]),
+                Option("abort", "Give up: go back to exactly how things were before the rebase", SAFE,
+                       [Step("git rebase --abort", "your branch returns to where it was when you started")])]
+        return [Finding("rebase", STUCK, "A rebase is in progress", why, opts)]
+
+    if op == "merge":
+        if files:
+            why = ("A merge is waiting for you: %d file%s have conflicting changes from both sides. "
+                   "In the files, the part between <<<<<<< HEAD and ======= is YOUR branch, the part "
+                   "after ======= is the incoming branch." % (len(files), "" if len(files) == 1 else "s"))
+            fin = conflict_steps + [Step("git commit", "finishes the merge")]
+        else:
+            why = "A merge has no conflicts left but is not finished yet: it needs a commit."
+            fin = [Step("git commit", "finishes the merge")]
+        return [Finding("merge", STUCK, "A merge is in progress", why, [
+            Option("finish", "Resolve the conflicts and finish the merge" if files else "Finish the merge", SAFE, fin),
+            Option("abort", "Give up: undo the merge attempt", SAFE,
+                   [Step("git merge --abort", "back to how things were before `git merge`")]),
+        ])]
+
+    if op == "cherry-pick":
+        return [Finding("cherry-pick", STUCK, "A cherry-pick is in progress",
+                        "You copied a commit onto this branch and it hit %s." % (
+                            "conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s") if files else "a problem"),
+                        [Option("finish", "Resolve and continue", SAFE,
+                                conflict_steps + [Step("git cherry-pick --continue")]),
+                         Option("abort", "Give up", SAFE, [Step("git cherry-pick --abort")])])]
+
+    if op == "revert":
+        return [Finding("revert", STUCK, "A revert is in progress",
+                        "You are undoing a commit with `git revert` and it hit a conflict.",
+                        [Option("finish", "Resolve and continue", SAFE,
+                                conflict_steps + [Step("git revert --continue")]),
+                         Option("abort", "Give up", SAFE, [Step("git revert --abort")])])]
+
+    if op == "am":
+        return [Finding("am", STUCK, "A patch (git am) is half applied",
+                        "`git am` stopped while applying a patch series.",
+                        [Option("finish", "Resolve and continue", SAFE,
+                                conflict_steps + [Step("git am --continue")]),
+                         Option("skip", "Skip this patch", HISTORY, [Step("git am --skip")]),
+                         Option("abort", "Give up", SAFE, [Step("git am --abort")])])]
+
+    if op == "bisect":
+        return [Finding("bisect", STUCK, "You are in the middle of a git bisect",
+                        "`git bisect` checks out old commits to hunt for a bug, so your files look "
+                        "like an older version of the project until you leave bisect mode.",
+                        [Option("reset", "Leave bisect and return to your branch", SAFE,
+                                [Step("git bisect reset", "your branch and files come back")])])]
+    return []
+
+
+def detached_head(r: Repo) -> List[Finding]:
+    if r.branch is not None or not r.head or r.operation in ("rebase", "bisect", "am"):
+        return []
+    unique = int(r.g("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes") or 0)
+    prev = None
+    for e in r.reflog:
+        if e.action.startswith("checkout: moving from "):
+            prev = e.action[len("checkout: moving from "):].split(" to ")[0]
+            break
+    if prev and (len(prev) >= 7 and all(c in "0123456789abcdef" for c in prev)):
+        prev = None
+    back = []
+    if prev and r.ok("rev-parse", "-q", "--verify", "refs/heads/" + prev):
+        back = [Step("git switch " + q(prev), "go back to your branch")]
+    if unique:
+        why = ("You are on a 'detached HEAD': not on any branch. You have %d commit%s here that no branch "
+               "knows about. If you switch away now, they become hard to find." % (unique, "" if unique == 1 else "s"))
+        opts = [Option("save", "Keep this work: put it on a new branch", SAFE,
+                       [Step("git switch -c rescued-work", "pick any name you like instead of rescued-work")])]
+        if back:
+            opts.append(Option("discard", "Throw the new commits away and go back (they stay in the reflog for ~30 days)",
+                               HISTORY, back))
+        return [Finding("detached-head", CAREFUL, "You are on a detached HEAD with unsaved commits", why, opts)]
+    why = ("You are looking at an old commit or a tag, not at a branch. Nothing is wrong and nothing is lost. "
+           "Anything you commit here would not belong to a branch.")
+    opts = []
+    if back:
+        opts.append(Option("back", "Go back to your branch", SAFE, back))
+    opts.append(Option("branch", "Or start working from here on a new branch", SAFE,
+                       [Step("git switch -c my-new-branch", "pick any name")]))
+    return [Finding("detached-head", TIP, "You are on a detached HEAD", why, opts)]
+
+
+# -------------------------------------------------------------- careful
+def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) -> List[Finding]:
+    if r.operation in ("rebase", "bisect", "am"):
+        return []
+    tips = r.lost_tips(max_age_days, include_copies=include_copies)
+    out = []
+    for t in tips:
+        s7 = r.short(t["sha"])
+        n = t["count"]
+        cause = ""
+        mb = t["moved_by"]
+        if mb.startswith("reset:"):
+            cause = "Looks like a `git reset` moved your branch back."
+        elif mb.startswith("checkout: moving from"):
+            cause = "Looks like you switched away from it (or deleted its branch) afterwards."
+        elif mb:
+            cause = "The step after it was: " + mb.split(":")[0] + "."
+        out.append(Finding(
+            "lost-commits", CAREFUL,
+            "%d commit%s that no branch points to: '%s'" % (n, "" if n == 1 else "s", t["subject"][:50]),
+            "%s (%s) is not on any branch, tag or remote, so normal git commands cannot see it. "
+            "git still has it for about 30 days. %s" % ("The newest is " + s7 if n > 1 else "Commit " + s7, ago(r.now - t["when"]), cause),
+            [Option("rescue", "Put it back on a new branch (changes nothing else)", SAFE,
+                    [Step("git show --stat " + s7, "optional: check it is the work you want"),
+                     Step("git branch rescued-" + s7 + " " + s7, "now a branch points to it again")]),
+             Option("reset-to", "Or move your CURRENT branch to it", LOSES,
+                    [Step("git reset --hard " + s7, "throws away uncommitted edits; safer: commit or `git stash` first")])],
+        ))
+    return out
+
+
+def diverged_or_behind(r: Repo) -> List[Finding]:
+    if r.operation or r.branch is None:
+        return []
+    ab = r.ahead_behind()
+    if not ab:
+        return []
+    ahead, behind = ab
+    up = r.upstream
+    if ahead and behind:
+        return [Finding(
+            "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
+            "You have %d commit%s that the server doesn't, and the server has %d that you don't. "
+            "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
+            "%d commit%s from the server." % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s"),
+            [Option("rebase", "Put your commits on top of theirs (straight history)", HISTORY,
+                    [Step("git pull --rebase", "then `git push`")]),
+             Option("merge", "Or combine both histories with a merge commit", SAFE,
+                    [Step("git pull --no-rebase", "then `git push`")])],
+        )]
+    if behind:
+        return [Finding(
+            "behind", TIP, "%s has %d new commit%s you don't have" % (up, behind, "" if behind == 1 else "s"),
+            "Nothing is wrong. Your branch is simply behind.",
+            [Option("pull", "Bring them in (cannot create a conflict or lose anything)", SAFE,
+                    [Step("git pull --ff-only")])],
+        )]
+    return []
+
+
+# ------------------------------------------------------------------ tips
+def wrong_branch(r: Repo) -> List[Finding]:
+    if r.operation or r.branch not in DEFAULT_BRANCHES:
+        return []
+    ab = r.ahead_behind()
+    if not ab or ab[0] == 0 or ab[1] != 0:
+        return []
+    ahead, up = ab[0], r.upstream
+    return [Finding(
+        "commits-on-main", TIP,
+        "%d unpushed commit%s sit directly on '%s'" % (ahead, "" if ahead == 1 else "s", r.branch),
+        "If that is what you wanted, ignore this. If you meant to work on a separate branch, you can move "
+        "the commits there and put '%s' back to match %s. Your uncommitted edits stay where they are." % (r.branch, up),
+        [Option("move", "Move the commits to a new branch", HISTORY,
+                [Step("git switch -c my-feature", "pick any name; the commits come with you"),
+                 Step("git branch -f %s %s" % (q(r.branch), q(up)), "'%s' goes back to match the server" % r.branch)])],
+    )]
+
+
+def no_upstream(r: Repo) -> List[Finding]:
+    if r.operation or r.branch is None or not r.head or r.upstream or not r.remotes:
+        return []
+    remote = "origin" if "origin" in r.remotes else r.remotes[0]
+    return [Finding(
+        "no-upstream", TIP, "'%s' is not on %s yet" % (r.branch, remote),
+        "A plain `git push` will fail with \"has no upstream branch\" until you tell git where this branch goes.",
+        [Option("push", "Push it and remember where it goes", SAFE,
+                [Step("git push -u %s %s" % (q(remote), q(r.branch)))])],
+    )]
+
+
+def staged_by_mistake(r: Repo) -> List[Finding]:
+    st = r.status["staged"]
+    if r.operation or not st or r.status["conflicted"]:
+        return []
+    return [Finding(
+        "staged", TIP, "%d file%s staged for the next commit" % (len(st), "" if len(st) == 1 else "s"),
+        "If you did not mean to include everything, you can unstage without losing your edits.",
+        [Option("unstage", "Unstage (your edits stay in the files)", SAFE,
+                [Step("git restore --staged " + " ".join(q(f) for f in st[:6]) + (" ..." if len(st) > 6 else ""))])],
+    )]
+
+
+def last_action(r: Repo, have_lost: bool) -> List[Finding]:
+    log = r.reflog
+    if not log or r.operation or r.now - log[0].ts > 86400:
+        return []
+    e = log[0]
+    prev = log[1].sha if len(log) > 1 else None
+    a = e.action
+    p7 = r.short(prev) if prev else None
+    ab = r.ahead_behind()
+    pushed = bool(r.upstream) and r.is_ancestor("HEAD", "@{u}")
+    what, opts = None, []
+    if a.startswith("commit (initial)") or not prev:
+        return []
+    if a.startswith("commit (amend)"):
+        what = "amended the last commit"
+        opts = [Option("undo", "Put the commit as it was before the amend back (the amended edits stay staged)", HISTORY,
+                       [Step("git reset --soft " + p7)])]
+    elif a.startswith("commit (merge)") or a.startswith("merge ") or a.startswith("pull"):
+        what = "merged or pulled"
+        opts = [Option("undo", "Undo it (keeps your uncommitted edits)", HISTORY,
+                       [Step("git reset --merge " + p7)])]
+    elif a.startswith("commit"):
+        what = "made a commit"
+        if pushed:
+            return []  # every normal commit-then-push would trigger this; not worth the noise
+        else:
+            opts = [Option("undo", "Undo the commit but keep all its changes staged", HISTORY,
+                           [Step("git reset --soft HEAD~1", "to re-do it with a different message: `git commit --amend`")])]
+    elif a.startswith("checkout: moving from"):
+        what = "switched branch"
+        opts = [Option("back", "Go back to where you were", SAFE, [Step("git switch -")])]
+    elif a.startswith("rebase (finish)"):
+        what = "finished a rebase"
+        opts = [Option("undo", "Go back to how the branch was before the rebase", LOSES,
+                       [Step("git reset --hard ORIG_HEAD", "throws away uncommitted edits; commit or stash first")])]
+    elif a.startswith("cherry-pick") or a.startswith("revert"):
+        what = "copied or reverted a commit"
+        opts = [Option("undo", "Undo it but keep its changes staged", HISTORY, [Step("git reset --soft " + p7)])]
+    elif a.startswith("reset:") and not have_lost:
+        what = "ran git reset"
+        opts = [Option("undo", "Move the branch back to where it was before", LOSES,
+                       [Step("git reset --hard " + p7, "throws away uncommitted edits")])]
+    if not what:
+        return []
+    return [Finding("last-action", TIP, "Your last git action (%s): you %s" % (ago(r.now - e.ts), what),
+                    "git remembers every move in the reflog, so most of these can be undone. The reflog says: " + a[:70], opts)]
+
+
+# ----------------------------------------------------------------- deep
+def dangling_stashes(r: Repo) -> List[Finding]:
+    """--deep only: stashes that were dropped but are still in the object store."""
+    rc, out, _ = run(r.cwd, "fsck", "--no-reflogs", "--unreachable", "--no-progress")
+    if rc not in (0, 1):
+        return []
+    found = []
+    for line in out.splitlines():
+        if line.startswith("unreachable commit "):
+            sha = line.split()[-1]
+            subj = r.g("log", "-1", "--format=%ct%x1f%s", sha)
+            if not subj or "\x1f" not in subj:
+                continue
+            ts, s = subj.split("\x1f", 1)
+            parents = (r.g("log", "-1", "--format=%p", sha) or "").split()
+            if len(parents) >= 2 and (s.startswith("WIP on ") or s.startswith("On ")):
+                found.append((int(ts), sha, s))  # a stash commit has 2+ parents
+    found.sort(reverse=True)
+    out_f = []
+    for ts, sha, s in found[:3]:
+        out_f.append(Finding(
+            "dropped-stash", CAREFUL, "A dropped stash can still be recovered: '%s'" % s[:50],
+            "Stash %s (%s) was dropped or cleared but git has not cleaned it up yet." % (r.short(sha), ago(r.now - ts)),
+            [Option("apply", "Apply it to your working folder", SAFE,
+                    [Step("git stash apply " + sha, "or `git stash store -m recovered " + sha + "` to put it back in the list")])]))
+    return out_f
+
+
+def diagnose(r: Repo, deep: bool = False, max_age_days: int = 30, include_copies: bool = False) -> List[Finding]:
+    found: List[Finding] = []
+    found += index_lock(r)
+    found += in_progress(r)
+    found += detached_head(r)
+    lost = lost_commits(r, max_age_days, include_copies)
+    found += lost
+    found += diverged_or_behind(r)
+    found += wrong_branch(r)
+    found += no_upstream(r)
+    found += staged_by_mistake(r)
+    found += last_action(r, bool(lost))
+    if deep:
+        found += dangling_stashes(r)
+    return sorted(found, key=lambda f: ORDER[f.severity])

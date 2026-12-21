@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+
+from . import __version__
+from .detect import diagnose
+from .git import GitMissing
+from .render import render_json, render_text
+from .repo import NotARepo, Repo
+from . import sandbox
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="gitsos",
+        description="Read a git repository's state and say what went wrong and how to fix it. Read-only.",
+    )
+    ap.add_argument("path", nargs="?", default=".", help="repository folder (default: current folder)")
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--color", choices=["auto", "always", "never"], default="auto")
+    ap.add_argument("--deep", action="store_true",
+                    help="also scan the object store for dropped stashes (slower on big repositories)")
+    ap.add_argument("--days", type=int, default=30, help="how far back to look for lost commits (default 30)")
+    ap.add_argument("--include-copies", action="store_true",
+                    help="also list unreachable commits whose message matches a commit you still have "
+                         "(old copies from rebase/amend; hidden by default)")
+    ap.add_argument("--sandbox", metavar="NAME",
+                    help="create a throwaway repository in a broken state to try gitsos on; "
+                         "use 'list' to see the names")
+    ap.add_argument("--version", action="version", version="gitsos " + __version__)
+    a = ap.parse_args(argv)
+
+    if a.sandbox:
+        if a.sandbox == "list":
+            for name, desc in sandbox.DESCRIPTIONS.items():
+                print("%-16s %s" % (name, desc))
+            return 0
+        if a.sandbox not in sandbox.SCENARIOS:
+            print("unknown sandbox '%s'; try: gitsos --sandbox list" % a.sandbox, file=sys.stderr)
+            return 2
+        dest = tempfile.mkdtemp(prefix="gitsos-sandbox-")
+        a.path = sandbox.build(a.sandbox, dest)
+        print("Created a throwaway repository: %s\n(it lives in a temp folder; delete it when you are done)\n" % a.path)
+
+    color = a.color == "always" or (a.color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ)
+    try:
+        repo = Repo(a.path)
+        findings = diagnose(repo, deep=a.deep, max_age_days=a.days, include_copies=a.include_copies)
+    except NotARepo as e:
+        print("gitsos: %s" % e, file=sys.stderr)
+        return 2
+    except GitMissing as e:
+        print("gitsos: %s" % e, file=sys.stderr)
+        return 2
+    print(render_json(repo, findings) if a.json else render_text(repo, findings, color=color), end="")
+    return 1 if any(f.severity == "stuck" for f in findings) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

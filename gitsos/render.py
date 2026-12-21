@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import json
+import shutil
+import textwrap
+from dataclasses import asdict
+from typing import List
+
+from .detect import ago
+from .model import CAREFUL, HISTORY, LOSES, SAFE, STUCK, TIP, Finding
+from .repo import Repo
+
+CODES = {"bold": "1", "dim": "2", "red": "1;31", "yellow": "1;33", "green": "32", "cyan": "36", "reset": "0"}
+TAG = {STUCK: ("STUCK", "red"), CAREFUL: ("CAREFUL", "yellow"), TIP: ("TIP", "cyan")}
+RISK_COLOR = {SAFE: "green", HISTORY: "yellow", LOSES: "red"}
+
+
+class Paint:
+    def __init__(self, on: bool):
+        self.on = on
+
+    def __call__(self, style: str, text: str) -> str:
+        if not self.on:
+            return text
+        return "\033[%sm%s\033[0m" % (CODES[style], text)
+
+
+def summary_lines(r: Repo) -> List[str]:
+    b = r.branch
+    if not r.head:
+        return ["No commits yet in this repository."]
+    if r.operation:
+        where = "in the middle of a %s" % r.operation
+    elif b is None:
+        where = "detached HEAD at %s" % r.short(r.head)
+    else:
+        where = "branch %s" % b
+        ab = r.ahead_behind()
+        if ab:
+            a, bh = ab
+            if a and bh:
+                where += " (%d ahead, %d behind %s)" % (a, bh, r.upstream)
+            elif a:
+                where += " (%d ahead of %s)" % (a, r.upstream)
+            elif bh:
+                where += " (%d behind %s)" % (bh, r.upstream)
+            else:
+                where += " (in sync with %s)" % r.upstream
+        elif r.remotes:
+            where += " (not pushed anywhere yet)"
+    st = r.status
+    parts = ["%d %s" % (len(st[k]), k) for k in ("conflicted", "staged", "modified", "untracked") if st[k]]
+    tree = ", ".join(parts) if parts else "clean"
+    lines = ["%s | working folder: %s" % (where, tree)]
+    n = r.stash_count
+    if n:
+        lines.append("%d stash%s saved (git stash list)" % (n, "" if n == 1 else "es"))
+    return lines
+
+
+def render_text(r: Repo, findings: List[Finding], color: bool = False, width: int = 0) -> str:
+    c = Paint(color)
+    width = width or min(shutil.get_terminal_size((92, 24)).columns, 92)
+    out = []
+    out.append(c("bold", "gitsos") + c("dim", "  reads your repo and never changes it"))
+    for line in summary_lines(r):
+        out.append(c("dim", line))
+    out.append("")
+    if not any(f.severity in (STUCK, CAREFUL) for f in findings):
+        out.append(c("green", "Nothing looks wrong.") + " No half-finished operation, no lost commits, nothing blocking you."
+                   + (" A few tips:" if findings else ""))
+        out.append("")
+    if not findings:
+        out.append(c("dim", "gitsos only read your repository."))
+        return "\n".join(out) + "\n"
+    risky = any(o.risk != SAFE for f in findings for o in f.options)
+    for i, f in enumerate(findings, 1):
+        tag, col = TAG[f.severity]
+        out.append(c(col, tag.ljust(8)) + c("bold", f.title))
+        for ln in textwrap.wrap(f.why, width - 4):
+            out.append("    " + ln)
+        letters = "ABCDEF"
+        for j, o in enumerate(f.options):
+            out.append("")
+            out.append("    " + c("bold", "%s) %s" % (letters[j], o.label)) + "  " + c(RISK_COLOR[o.risk], "[%s]" % o.risk))
+            for s in o.steps:
+                if s.cmd:
+                    line = "$ " + s.cmd
+                    out.append("       " + c("cyan", line) + (c("dim", "   # " + s.note) if s.note and len(line) + len(s.note) < width - 14 else ""))
+                    if s.note and len(line) + len(s.note) >= width - 14:
+                        for ln in textwrap.wrap(s.note, width - 11):
+                            out.append("         " + c("dim", ln))
+                else:
+                    for k, ln in enumerate(textwrap.wrap(s.note, width - 11)):
+                        out.append("       " + ("- " if k == 0 else "  ") + ln)
+        out.append("")
+    if risky:
+        out.append(c("dim", "Before a [%s] or [%s] command, bookmark where you are:" % (HISTORY.split()[0], "can lose")))
+        out.append(c("dim", "  git branch backup-before-sos"))
+    out.append(c("dim", "gitsos only read your repository. Copy the commands you want; nothing was run."))
+    return "\n".join(out) + "\n"
+
+
+def render_json(r: Repo, findings: List[Finding]) -> str:
+    return json.dumps({
+        "branch": r.branch,
+        "head": r.head,
+        "upstream": r.upstream,
+        "operation": r.operation,
+        "status": r.status,
+        "findings": [asdict(f) for f in findings],
+    }, indent=2)
