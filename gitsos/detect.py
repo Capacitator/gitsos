@@ -32,6 +32,12 @@ def qpath(path: str) -> str:
     return q(path)
 
 
+def batches(files: List[str], size: int = 8) -> List[str]:
+    """File names quoted for a command, `size` at a time. A long list is split over several commands and never
+    cut short: "..." is not something git understands."""
+    return [" ".join(qpath(f) for f in files[i:i + size]) for i in range(0, len(files), size)]
+
+
 def ago(seconds: float) -> str:
     s = max(0, int(seconds))
     for unit, n in (("day", 86400), ("hour", 3600), ("minute", 60)):
@@ -62,14 +68,13 @@ def in_progress(r: Repo) -> List[Finding]:
     if not op:
         return []
     files = r.conflicted_files()
-    fl = " ".join(qpath(f) for f in files[:8]) + (" ..." if len(files) > 8 else "")
     conflict_steps = []
     if files:
         conflict_steps = [
             Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
                        "keep the version you want and delete those three marker lines"),
-            Step("git add -- " + fl, "tell git each file is resolved"),
-        ]
+        ] + [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
+             for i, b in enumerate(batches(files))]
 
     if op == "rebase":
         prog = r.rebase_progress()
@@ -287,11 +292,13 @@ def staged_by_mistake(r: Repo) -> List[Finding]:
     st = r.status["staged"]
     if r.operation or not st or r.status["conflicted"]:
         return []
+    # ":/" is every file in the repository, also when the user is in a subfolder
+    what = batches(st)[0] if len(st) <= 6 else ":/"
     return [Finding(
         "staged", TIP, "%d file%s staged for the next commit" % (len(st), "" if len(st) == 1 else "s"),
         "If you did not mean to include everything, you can unstage without losing your edits.",
         [Option("unstage", "Unstage (your edits stay in the files)", SAFE,
-                [Step("git restore --staged -- " + " ".join(qpath(f) for f in st[:6]) + (" ..." if len(st) > 6 else ""))])],
+                [Step("git restore --staged -- " + what, "all %d files" % len(st) if len(st) > 6 else "")])],
     )]
 
 
