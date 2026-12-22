@@ -333,5 +333,64 @@ class Fixes(helpers.SandboxCase):
                 self.assertEqual(self.g(repo, "status", "--porcelain"), "M app.py")
 
 
+class ThrowsAwayResolutions(helpers.SandboxCase):
+    """abort and skip delete conflicts that were fixed by hand, so they must not be called safe."""
+
+    def revert_conflict(self):
+        repo = self.make("clean")
+        sandbox.commit(repo, "app.py", "one\n", "One")
+        sandbox.commit(repo, "app.py", "two\n", "Two")
+        sandbox.git(repo, "revert", "--no-edit", "HEAD~1", check=False)
+        return repo
+
+    def am_conflict(self):
+        repo = self.make("merge-conflict")
+        self.g(repo, "merge", "--abort")
+        self.g(repo, "format-patch", "-q", "-1", "-o", self.dest, "feature")
+        patch = next(n for n in os.listdir(self.dest) if n.endswith(".patch"))
+        sandbox.git(repo, "am", "-3", os.path.join(self.dest, patch), check=False)
+        return repo
+
+    def test_abort_and_skip_are_labelled(self):
+        cases = [("merge", lambda: self.make("merge-conflict"), ["abort"]),
+                 ("rebase", lambda: self.make("rebase-conflict"), ["abort", "skip"]),
+                 ("cherry-pick", lambda: self.make("cherry-pick-conflict"), ["abort"]),
+                 ("revert", self.revert_conflict, ["abort"]),
+                 ("am", self.am_conflict, ["abort", "skip"])]
+        for fid, build, keys in cases:
+            for key in keys:
+                with self.subTest(fid + " " + key):
+                    repo = build()
+                    sandbox.write(repo, "app.py", "fixed by hand\n")
+                    f = self.get(repo, fid)
+                    self.run_option(repo, f, key)
+                    self.assertNotIn("fixed by hand", read(os.path.join(repo, "app.py")))
+                    opt = next(o for o in f.options if o.key == key)
+                    self.assertEqual(opt.risk, LOSES)
+                    self.assertIn("fixed by hand", opt.steps[-1].note)
+
+    def test_rebase_throws_away_edits_in_other_files_too(self):
+        for key in ("abort", "skip"):
+            with self.subTest(key):
+                repo = self.make("rebase-conflict")
+                sandbox.write(repo, "login.py", "not part of the conflict\n")
+                f = self.get(repo, "rebase")
+                self.run_option(repo, f, key)
+                self.assertNotIn("not part", read(os.path.join(repo, "login.py")))
+                self.assertIn("every edit", next(o for o in f.options if o.key == key).steps[-1].note)
+
+    def test_merge_abort_keeps_unstaged_edits_in_other_files(self):
+        repo = self.make("merge-conflict")
+        sandbox.write(repo, "login.py", "not part of the conflict\n")
+        f = self.get(repo, "merge")
+        self.assertIn("anything you staged", f.options[-1].steps[-1].note)
+        self.run_option(repo, f, "abort")
+        self.assertIn("not part", read(os.path.join(repo, "login.py")))
+
+    def test_finishing_is_still_safe(self):
+        repo = self.make("merge-conflict")
+        self.assertEqual(self.get(repo, "merge").options[0].risk, SAFE)
+
+
 if __name__ == "__main__":
     unittest.main()
