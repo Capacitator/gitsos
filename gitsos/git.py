@@ -20,6 +20,11 @@ READ_ONLY_COMMANDS = {
 }
 
 
+# .git/config can name programs that git starts by itself, even for a plain `git status`
+# or `git log`. Looking at a repository must not run them.
+NO_PROGRAMS = ("-c", "core.fsmonitor=false", "-c", "log.showSignature=false")
+
+
 class GitMissing(Exception):
     pass
 
@@ -30,7 +35,7 @@ def run(cwd, *args):
         raise ValueError("gitsos only runs read-only git commands, not %r" % (args[0],))
     try:
         p = subprocess.run(
-            ["git", *args], cwd=cwd, env=ENV, capture_output=True,
+            ["git", *NO_PROGRAMS, *args], cwd=cwd, env=ENV, capture_output=True,
             encoding="utf-8" if os.name == "nt" else None, text=True, errors="replace"
         )
     except FileNotFoundError:
