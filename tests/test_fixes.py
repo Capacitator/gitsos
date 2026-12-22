@@ -9,6 +9,7 @@ import unittest
 
 import helpers
 from gitsos import sandbox
+from gitsos.model import LOSES, SAFE
 
 
 def read(path):
@@ -273,6 +274,63 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "merge"), "finish")
         self.assertNotIn("merge", self.ids(repo))
         self.assertEqual(self.g(repo, "show", "HEAD:" + name), "both")
+
+    def test_unstage_many_files(self):
+        for n in (6, 7, 20):
+            with self.subTest(n):
+                repo = self.make("clean")
+                names = ["n%02d.txt" % i for i in range(n)]
+                for name in names:
+                    sandbox.write(repo, name, "x")
+                self.g(repo, "add", "--", *names)
+                self.run_option(repo, self.get(repo, "staged"), "unstage")
+                self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+                for name in names:
+                    self.assertEqual(read(os.path.join(repo, name)), "x")
+
+    def test_unstage_is_not_called_safe_when_the_staged_version_is_the_only_one(self):
+        for n in (1, 9):
+            with self.subTest(n):
+                repo = self.make("clean")
+                names = ["n%d.txt" % i for i in range(n)]
+                for name in names:
+                    sandbox.write(repo, name, "x")
+                self.g(repo, "add", "--", *names)
+                self.assertEqual(self.get(repo, "staged").options[0].risk, SAFE)
+                os.remove(os.path.join(repo, "n0.txt"))
+                opt = self.get(repo, "staged").options[0]
+                self.assertEqual(opt.risk, LOSES)
+                self.assertIn("1 of them changed or deleted again", opt.steps[0].note)
+
+    def test_unstage_many_files_from_a_subfolder(self):
+        repo = self.make("clean")
+        sub = os.path.join(repo, "sub")
+        os.mkdir(sub)
+        for i in range(9):
+            sandbox.write(repo if i % 2 else sub, "n%d.txt" % i, "x")
+        self.g(repo, "add", "-A")
+        self.run_option(sub, self.get(sub, "staged"), "unstage")
+        self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+
+    def test_finish_a_merge_with_many_conflicts(self):
+        for n in (8, 9, 20):
+            with self.subTest(n):
+                repo = self.make("clean")
+                names = ["n%02d.txt" % i for i in range(n)]
+                for branch in ("feature", "main"):
+                    self.g(repo, "switch", "-q", *(["-c"] if branch == "feature" else []), branch)
+                    for name in names:
+                        sandbox.write(repo, name, branch + "\n")
+                    self.g(repo, "add", "--", *names)
+                    self.g(repo, "commit", "-q", "-m", "Add on " + branch)
+                sandbox.git(repo, "merge", "feature", check=False)
+                for name in names:
+                    sandbox.write(repo, name, "both\n")
+                sandbox.write(repo, "app.py", "edited, not part of the merge\n")
+                self.run_option(repo, self.get(repo, "merge"), "finish")
+                self.assertNotIn("merge", self.ids(repo))
+                self.assertEqual(self.g(repo, "show", "HEAD:" + names[-1]), "both")
+                self.assertEqual(self.g(repo, "status", "--porcelain"), "M app.py")
 
 
 if __name__ == "__main__":
