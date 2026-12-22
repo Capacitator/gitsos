@@ -114,8 +114,9 @@ class Repo:
         return self._status
 
     def conflicted_files(self) -> List[str]:
-        out = self.g("diff", "--name-only", "--diff-filter=U")
-        files = out.splitlines() if out else []
+        # Ask for literal paths, without Git's own quoting or octal escapes.
+        _, out, _ = run(self.cwd, "diff", "--name-only", "--diff-filter=U", "-z")
+        files = out.rstrip("\0").split("\0") if out else []
         return files or self.status["conflicted"]
 
     # -- operations in progress -----------------------------------------

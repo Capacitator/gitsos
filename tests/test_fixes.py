@@ -184,12 +184,16 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "no-upstream"), "push")
         self.assertEqual(self.g(repo, "rev-parse", "--abbrev-ref", "@{u}"), "origin/topic")
 
-    def test_filenames_with_spaces_are_quoted(self):
+    def test_filenames_with_shell_characters_are_quoted(self):
         repo = self.make("clean")
-        sandbox.write(repo, "my notes.txt", "x")
-        self.g(repo, "add", "my notes.txt")
+        names = ["my notes.txt", "Pat's $notes.txt", "a & b.txt", "caf\u00e9.txt"]
+        for name in names:
+            sandbox.write(repo, name, "x")
+        self.g(repo, "add", "--", *names)
         self.run_option(repo, self.get(repo, "staged"), "unstage")
         self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+        for name in names:
+            self.assertEqual(read(os.path.join(repo, name)), "x")
 
 
 if __name__ == "__main__":

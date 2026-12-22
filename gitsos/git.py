@@ -30,7 +30,8 @@ def run(cwd, *args):
         raise ValueError("gitsos only runs read-only git commands, not %r" % (args[0],))
     try:
         p = subprocess.run(
-            ["git", *args], cwd=cwd, env=ENV, capture_output=True, text=True, errors="replace"
+            ["git", *args], cwd=cwd, env=ENV, capture_output=True,
+            encoding="utf-8" if os.name == "nt" else None, text=True, errors="replace"
         )
     except FileNotFoundError:
         raise GitMissing("git is not installed or not on PATH")

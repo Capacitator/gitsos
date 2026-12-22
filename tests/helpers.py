@@ -39,7 +39,11 @@ class SandboxCase(unittest.TestCase):
         for step in opt.steps:
             if step.cmd:
                 env = dict(os.environ, **sandbox.IDENT)
-                p = subprocess.run(step.cmd, shell=True, cwd=repo, env=env, capture_output=True, text=True)
+                if os.name == "nt":
+                    cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", step.cmd]
+                else:
+                    cmd = ["/bin/sh", "-c", step.cmd]
+                p = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True)
                 self.assertEqual(p.returncode, 0, "%s failed: %s" % (step.cmd, p.stderr))
 
     def g(self, repo, *args):
