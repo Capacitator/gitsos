@@ -227,6 +227,49 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "dropped-stash", deep=True), "apply")
         self.assertIn("half-finished idea", read(os.path.join(repo, "app.py")))
 
+    def test_resolve_a_stash_conflict_then_drop(self):
+        repo = self.make("stash-conflict")
+        f = self.get(repo, "stash-conflict")
+        self.assertNotEqual(sandbox.git(repo, "commit", "-m", "x", check=False).returncode, 0)
+        sandbox.write(repo, "app.py", "both\n")
+        self.run_option(repo, f, "resolve")
+        self.assertNotIn("stash-conflict", self.ids(repo))
+        self.run_option(repo, f, "drop")
+        self.assertEqual(self.g(repo, "stash", "list"), "")
+        self.g(repo, "commit", "-q", "-m", "Both")
+        self.assertEqual(self.g(repo, "show", "HEAD:app.py"), "both")
+        self.assertIn("demo", self.g(repo, "show", "HEAD:login.py"))
+
+    def test_take_the_stash_version(self):
+        repo = self.make("stash-conflict")
+        self.run_option(repo, self.get(repo, "stash-conflict"), "theirs")
+        self.assertIn("hi from the stash", read(os.path.join(repo, "app.py")))
+        self.assertNotIn("<<<<", read(os.path.join(repo, "app.py")))
+        self.assertNotIn("stash-conflict", self.ids(repo))
+
+    def test_undo_a_conflicted_stash_pop(self):
+        repo = self.make("stash-conflict")
+        sandbox.write(repo, "test_app.py", "edited after the pop\n")
+        self.run_option(repo, self.get(repo, "stash-conflict"), "undo")
+        self.assertIn("hello from main", read(os.path.join(repo, "app.py")))
+        self.assertEqual(self.g(repo, "status", "--porcelain"), "M test_app.py")
+        self.assertIn("hi from the stash", self.g(repo, "show", "stash@{0}:app.py"))
+
+    def test_stash_conflict_in_many_files_from_a_subfolder(self):
+        repo = self.make("clean")
+        sub = os.path.join(repo, "sub")
+        os.mkdir(sub)
+        names = ["n%02d.txt" % i for i in range(10)]
+        for text in ("old\n", "stash\n", "main\n"):
+            for name in names:
+                sandbox.write(sub, name, text)
+            self.g(repo, "add", "-A")
+            self.g(repo, *(["stash", "push", "-q"] if text == "stash\n" else ["commit", "-q", "-m", text]))
+        sandbox.git(repo, "stash", "pop", check=False)
+        self.run_option(sub, self.get(sub, "stash-conflict"), "theirs")
+        self.assertNotIn("stash-conflict", self.ids(repo))
+        self.assertEqual({read(os.path.join(sub, name)) for name in names}, {"stash\n"})
+
     def test_unstage_keeps_edits(self):
         repo = self.make("staged-mistake")
         self.run_option(repo, self.get(repo, "staged"), "unstage")

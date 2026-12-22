@@ -310,6 +310,104 @@ class Diagnosis(helpers.SandboxCase):
         from gitsos.detect import diagnose
         self.assertNotIn("lost-commits", [f.id for f in diagnose(r)])
 
+    def test_stash_conflict(self):
+        repo = self.make("stash-conflict")
+        f = self.get(repo, "stash-conflict")
+        self.assertEqual(f.severity, "stuck")
+        self.assertEqual([o.key for o in f.options], ["resolve", "theirs", "undo", "drop"])
+        # tips whose commands git refuses while a file is conflicted
+        self.assertEqual(self.ids(repo), ["stash-conflict"])
+
+    def test_stash_conflict_names_the_right_stash(self):
+        repo = self.make("stash-conflict")
+        self.g(repo, "reset", "-q", "--hard")
+        sandbox.write(repo, "login.py", "newer\n")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.git(repo, "stash", "apply", "stash@{1}", check=False)
+        self.assertEqual(self.get(repo, "stash-conflict").options[-1].steps[-1].cmd, "git stash drop 'stash@{1}'")
+
+    def test_stash_conflict_does_not_guess_between_two_stashes(self):
+        # both stashes change app.py the same way, but only the newer one has the work in login.py
+        repo = self.make("clean")
+        sandbox.write(repo, "app.py", "idea\n")
+        self.g(repo, "stash", "push", "-q")
+        self.g(repo, "stash", "apply")
+        sandbox.write(repo, "login.py", "more work\n")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.commit(repo, "app.py", "main\n", "Change")
+        sandbox.git(repo, "stash", "pop", "stash@{1}", check=False)
+        drop = self.get(repo, "stash-conflict").options[-1]
+        self.assertEqual([s.cmd for s in drop.steps], [None])
+        self.assertIn("more than one stash", drop.steps[0].note)
+
+    def test_stash_conflict_warns_about_untracked_files(self):
+        repo = self.make("clean")
+        sandbox.write(repo, "app.py", "idea\n")
+        sandbox.write(repo, "new.txt", "only in the stash\n")
+        self.g(repo, "stash", "push", "-q", "-u")
+        sandbox.write(repo, "new.txt", "in the way\n")
+        sandbox.commit(repo, "app.py", "main\n", "Change")
+        sandbox.git(repo, "stash", "pop", check=False)
+        self.assertIn("untracked", self.get(repo, "stash-conflict").options[-1].steps[0].note)
+
+    @unittest.skipIf(os.name == "nt", "Windows does not allow this file name")
+    def test_stash_conflict_with_a_control_character_in_the_name(self):
+        # printed as "a?b", which also matches aXb, so `git checkout --theirs` would throw away edits in there
+        repo = self.make("clean")
+        sandbox.commit(repo, "a\x01b", "old\n", "Add")
+        sandbox.write(repo, "a\x01b", "stash\n")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.commit(repo, "a\x01b", "main\n", "Change")
+        sandbox.git(repo, "stash", "pop", check=False)
+        self.assertEqual([o.key for o in self.get(repo, "stash-conflict").options], ["resolve", "undo", "drop"])
+
+    def test_stash_conflict_with_a_file_the_stash_deleted(self):
+        repo = self.make("clean")
+        self.g(repo, "rm", "-q", "app.py")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.commit(repo, "app.py", "changed\n", "Change")
+        sandbox.git(repo, "stash", "pop", check=False)
+        # `git checkout --theirs` would fail: there is no such version
+        self.assertEqual([o.key for o in self.get(repo, "stash-conflict").options], ["resolve", "undo", "drop"])
+
+    def test_stash_conflict_with_a_renamed_file(self):
+        repo = self.make("clean")
+        text = "".join("line %d\n" % i for i in range(20))
+        sandbox.commit(repo, "old.txt", text, "Add text")
+        sandbox.write(repo, "old.txt", text.replace("line 5\n", "stash\n"))
+        self.g(repo, "stash", "push", "-q")
+        self.g(repo, "mv", "old.txt", "new.txt")
+        sandbox.write(repo, "new.txt", text.replace("line 5\n", "main\n"))
+        self.g(repo, "commit", "-q", "-a", "-m", "Rename")
+        sandbox.git(repo, "stash", "pop", check=False)
+        self.assertIn("stash-conflict", self.ids(repo))
+
+    def test_other_conflicts_are_not_blamed_on_a_stash(self):
+        # a squash merge also leaves conflicted files and no operation; the stash in the list is about something else
+        repo = self.make("merge-conflict")
+        self.g(repo, "merge", "--abort")
+        sandbox.write(repo, "app.py", "unrelated idea\n")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.git(repo, "merge", "--squash", "feature", check=False)
+        self.assertEqual(Repo(repo).status["conflicted"], ["app.py"])
+        self.assertNotIn("stash-conflict", self.ids(repo))
+
+    def test_merge_conflict_with_a_stash_is_only_a_merge(self):
+        repo = self.make("merge-conflict")
+        self.g(repo, "merge", "--abort")
+        sandbox.write(repo, "login.py", "idea\n")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.git(repo, "merge", "feature", check=False)
+        self.assertIn("merge", self.ids(repo))
+        self.assertNotIn("stash-conflict", self.ids(repo))
+
+    def test_stash_that_applied_cleanly_is_quiet(self):
+        repo = self.make("clean")
+        sandbox.write(repo, "app.py", "idea\n")
+        self.g(repo, "stash", "push", "-q")
+        self.g(repo, "stash", "apply")
+        self.assertNotIn("stash-conflict", self.ids(repo))
+
 
 class SquashMerged(helpers.SandboxCase):
     """Quiet when the whole branch is in main, loud when anything at all is missing."""
