@@ -24,6 +24,12 @@ def q(s: str) -> str:
     return shlex.quote(s)
 
 
+def names(*args: str) -> str:
+    """Quote branch and remote names for a git command. Quotes do not stop git from reading a name that starts
+    with "-" as an option, so then "--" goes in front."""
+    return ("-- " if any(a.startswith("-") for a in args) else "") + " ".join(q(a) for a in args)
+
+
 def qpath(path: str) -> str:
     """Quote a file name for a git command. Shell quotes are not enough: git itself expands
     * ? [ and a leading ":" in a path, so a file called "*" would mean every file."""
@@ -151,7 +157,7 @@ def detached_head(r: Repo) -> List[Finding]:
         prev = None
     back = []
     if prev and r.ok("rev-parse", "-q", "--verify", "refs/heads/" + prev):
-        back = [Step("git switch " + q(prev), "go back to your branch")]
+        back = [Step("git switch " + names(prev), "go back to your branch")]
     if unique:
         why = ("You are on a 'detached HEAD': not on any branch. You have %d commit%s here that no branch "
                "knows about. If you switch away now, they become hard to find." % (unique, "" if unique == 1 else "s"))
@@ -225,11 +231,11 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "new one." % (behind, "" if behind == 1 else "s"),
             [Option("force", "Replace the old version on the server with yours", HISTORY,
                     [Step(None, "only do this if nobody else works on this branch: their copy will no longer match"),
-                     Step("git push %s %s %s" % (q("--force-with-lease=" + lease), q(remote), q(ref)),
+                     Step("git push %s %s" % (q("--force-with-lease=" + lease), names(remote, ref)),
                           "stops if the server has anything newer than %s; plain `--force` would delete it"
                           % lease.split(":")[1])]),
              Option("server", "Or drop your new version and go back to what the server has", LOSES,
-                    [Step("git reset --hard " + q(up), "throws away uncommitted edits; commit or `git stash` first")])],
+                    [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), "throws away uncommitted edits; commit or `git stash` first")])],
         )]
     if ahead and behind:
         return [Finding(
@@ -267,7 +273,7 @@ def wrong_branch(r: Repo) -> List[Finding]:
         "the commits there and put '%s' back to match %s. Your uncommitted edits stay where they are." % (r.branch, up),
         [Option("move", "Move the commits to a new branch", HISTORY,
                 [Step("git switch -c my-feature", "pick any name; the commits come with you"),
-                 Step("git branch -f %s %s" % (q(r.branch), q(up)), "'%s' goes back to match the server" % r.branch)])],
+                 Step("git branch -f " + names(r.branch, up), "'%s' goes back to match the server" % r.branch)])],
     )]
 
 
@@ -279,7 +285,7 @@ def no_upstream(r: Repo) -> List[Finding]:
         "no-upstream", TIP, "'%s' is not on %s yet" % (r.branch, remote),
         "A plain `git push` will fail with \"has no upstream branch\" until you tell git where this branch goes.",
         [Option("push", "Push it and remember where it goes", SAFE,
-                [Step("git push -u %s %s" % (q(remote), q(r.branch)))])],
+                [Step("git push -u " + names(remote, r.branch))])],
     )]
 
 

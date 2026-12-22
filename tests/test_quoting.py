@@ -113,5 +113,63 @@ class PathspecCharacters(helpers.SandboxCase):
         self.assertEqual(self.get(repo, "staged").options[0].steps[0].cmd, "git restore --staged -- 'my notes.txt'")
 
 
+class NamesLikeOptions(helpers.SandboxCase):
+    """`git branch` refuses a name that starts with "-", but a server or .git/config can still have one."""
+
+    def on_branch(self, name):
+        repo = self.make("clean")
+        self.g(repo, "update-ref", "refs/heads/" + name, "HEAD")
+        self.g(repo, "symbolic-ref", "HEAD", "refs/heads/" + name)
+        sandbox.commit(repo, "t.py", "t\n", "Topic")
+        return repo
+
+    def with_remote(self, scenario):
+        repo = self.make(scenario)
+        self.g(repo, "remote", "rename", "--", "origin", "--mirror")
+        return repo
+
+    def test_push_branch(self):
+        repo = self.on_branch("--all")
+        self.g(repo, "branch", "private")
+        self.run_option(repo, self.get(repo, "no-upstream"), "push")
+        heads = self.g(repo, "ls-remote", "origin")
+        self.assertIn("refs/heads/--all", heads)
+        self.assertNotIn("private", heads)
+
+    def test_switch_back_to_branch(self):
+        repo = self.on_branch("--detach")
+        self.g(repo, "checkout", "-q", "--detach", "HEAD~1")
+        self.run_option(repo, self.get(repo, "detached-head"), "back")
+        self.assertEqual(self.g(repo, "symbolic-ref", "HEAD"), "refs/heads/--detach")
+
+    def test_push_to_remote(self):
+        repo = self.with_remote("clean")
+        self.g(repo, "switch", "-q", "-c", "topic")
+        self.g(repo, "branch", "private")
+        self.run_option(repo, self.get(repo, "no-upstream"), "push")
+        heads = self.g(repo, "ls-remote", "--", "--mirror")
+        self.assertIn("refs/heads/topic", heads)
+        self.assertNotIn("private", heads)
+
+    def test_move_commits_off_main(self):
+        repo = self.with_remote("wrong-branch")
+        self.run_option(repo, self.get(repo, "commits-on-main"), "move")
+        self.assertEqual(self.g(repo, "rev-parse", "main"), self.g(repo, "rev-parse", "refs/remotes/--mirror/main"))
+
+    def test_rewritten_after_push(self):
+        for key in ("force", "server"):
+            with self.subTest(key):
+                repo = self.with_remote("rewritten-after-push")
+                self.run_option(repo, self.get(repo, "rewritten-after-push"), key)
+                self.assertEqual(self.g(repo, "rev-parse", "HEAD"),
+                                 self.g(repo, "rev-parse", "refs/remotes/--mirror/feature"))
+                self.assertNotIn("rewritten-after-push", self.ids(repo))
+
+    def test_ordinary_names_get_no_dashes(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic")
+        self.assertEqual(self.get(repo, "no-upstream").options[0].steps[0].cmd, "git push -u origin topic")
+
+
 if __name__ == "__main__":
     unittest.main()
