@@ -76,29 +76,44 @@ class Repo:
         a, b = out.split()
         return int(a), int(b)
 
-    def rewritten_after_push(self) -> bool:
-        """True when every commit that only the server has is an old version of one of yours (amend, rebase).
+    @property
+    def upstream_push(self):
+        """(remote, branch on that remote) of the upstream, or None, e.g. when the upstream is a local branch."""
+        out = self.g("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)",
+                     "refs/heads/%s" % self.branch) or ""
+        remote, _, ref = out.partition("\0")
+        if remote in ("", ".") or not ref.startswith("refs/heads/"):
+            return None
+        return remote, ref[len("refs/heads/"):]
 
-        Both must hold: the server's newest commit was once checked out here, and each of those commits still has a
-        counterpart on your branch: the same change, or the same author, author date and subject.
+    def rewritten_after_push(self) -> Optional[str]:
+        """The server's commit, when everything that only the server has is an old version of your work, or None.
+
+        The server's newest commit must have been checked out here, and each commit that only the server has needs
+        its own replacement on your branch: made by the same person, after that checkout, with the same author and
+        author date, and with the same subject or the same change. A teammate who amends your commit keeps the
+        author, date and subject, so the committer and the time are what tell the two apart.
         """
         up = self.g("rev-parse", "-q", "--verify", "@{u}")
-        if not up or all(e.sha != up for e in self.reflog):
-            return False
-        # --cherry-pick leaves out commits whose exact change is also on the other side
+        seen = [e.ts for e in self.reflog if e.sha == up]
+        if not up or not seen:
+            return None
         sides = []
         for side in ("--right-only", "--left-only"):
-            rc, out, _ = run(self.cwd, "log", "--no-show-signature", side, "--cherry-pick",
-                             "--format=%an%x1f%ae%x1f%at%x1f%s", "HEAD...@{u}")
+            # %m is "=" for a commit whose change is also on the other side
+            rc, out, _ = run(self.cwd, "log", "--no-show-signature", side, "--cherry-mark",
+                             "--format=%an%x1f%ae%x1f%at%x1f%ce%x1f%ct%x1f%m%x1f%s", "HEAD...@{u}")
             if rc != 0:
-                return False
-            sides.append(out.splitlines())
+                return None
+            sides.append([ln.split("\x1f", 6) for ln in out.split("\n") if ln])
         old, mine = sides
-        for c in old:
-            if c not in mine:
-                return False
-            mine.remove(c)
-        return True
+        for o in old:
+            new = next((m for m in mine if m[:4] == o[:4] and int(m[4]) >= seen[-1]
+                        and (m[6] == o[6] or m[5] == o[5] == "=")), None)
+            if new is None:
+                return None
+            mine.remove(new)
+        return up
 
     @property
     def remotes(self) -> List[str]:

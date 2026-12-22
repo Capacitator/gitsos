@@ -1,6 +1,8 @@
 """Every scenario is a real git repository; each must be diagnosed as described."""
 import os
+import time
 import unittest
+from unittest import mock
 
 import helpers
 from gitsos import sandbox
@@ -100,6 +102,49 @@ class Diagnosis(helpers.SandboxCase):
         self.g(repo, "reset", "-q", "--hard", "origin/feature")
         self.g(repo, "reset", "-q", "--hard", mine)
         self.assertIn("diverged", self.ids(repo))
+        self.assertNotIn("rewritten-after-push", self.ids(repo))
+
+    def test_teammate_amended_your_commit(self):
+        # an amend keeps your name, date and subject, and git's --cherry-pick ignores whitespace changes
+        for what, text in (("content", "def search(q):\n    return [q, 1]\n"),
+                           ("indentation", "def search(q):\n  return []\n")):
+            with self.subTest(what):
+                repo = self.make("rewritten-after-push")
+                self.g(repo, "reset", "-q", "--hard", "origin/feature")
+                mate = sandbox.other_clone(self.dest, os.path.join(self.dest, "origin.git"))
+                self.g(mate, "switch", "-q", "feature")
+                sandbox.write(mate, "search.py", text)
+                with mock.patch.dict(sandbox.IDENT, GIT_COMMITTER_NAME="Mate", GIT_COMMITTER_EMAIL="mate@example.com"):
+                    self.g(mate, "commit", "-q", "-a", "--amend", "--no-edit")
+                self.g(mate, "push", "-q", "--force")
+                self.g(repo, "fetch", "-q")
+                self.g(repo, "checkout", "-q", "origin/feature")  # only to look at it
+                self.g(repo, "switch", "-q", "feature")
+                self.assertIn("diverged", self.ids(repo))
+                self.g(repo, "commit", "-q", "--amend", "-m", "Add a search function")
+                self.assertIn("diverged", self.ids(repo))
+                self.assertNotIn("rewritten-after-push", self.ids(repo))
+
+    def test_your_own_newer_version_from_another_computer(self):
+        repo = self.make("rewritten-after-push")
+        self.g(repo, "reset", "-q", "--hard", "origin/feature")
+        laptop = sandbox.other_clone(self.dest, os.path.join(self.dest, "origin.git"))
+        self.g(laptop, "switch", "-q", "feature")
+        sandbox.write(laptop, "search.py", "def search(q):\n    return sorted(q)\n")
+        later = "%d +0000" % (time.time() + 60)
+        with mock.patch.dict(sandbox.IDENT, GIT_COMMITTER_DATE=later):
+            self.g(laptop, "commit", "-q", "-a", "--amend", "--no-edit")
+            self.g(laptop, "push", "-q", "--force")
+            self.g(repo, "fetch", "-q")
+            self.g(repo, "checkout", "-q", "origin/feature")
+            self.g(repo, "switch", "-q", "feature")
+        self.assertIn("diverged", self.ids(repo))
+        self.assertNotIn("rewritten-after-push", self.ids(repo))
+
+    def test_rewritten_against_a_local_upstream_is_not_about_a_server(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic", "--track", "main")
+        self.g(repo, "commit", "-q", "--amend", "-m", "Add more tests")
         self.assertNotIn("rewritten-after-push", self.ids(repo))
 
     def test_dropping_a_pushed_commit_is_not_a_rewrite(self):

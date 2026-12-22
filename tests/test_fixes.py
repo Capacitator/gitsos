@@ -129,6 +129,22 @@ class Fixes(helpers.SandboxCase):
         self.g(mate, "push", "-q")
         cmd = next(o for o in f.options if o.key == "force").steps[1].cmd
         self.assertNotEqual(sandbox.git(repo, *cmd.split()[1:], check=False).returncode, 0)
+        # also after an editor fetched in the background
+        self.g(repo, "fetch", "-q")
+        self.assertNotEqual(sandbox.git(repo, *cmd.split()[1:], check=False).returncode, 0)
+
+    def test_force_with_lease_pushes_only_this_branch(self):
+        repo = self.make("rewritten-after-push")
+        self.g(repo, "branch", "-m", "local-name")
+        self.g(repo, "config", "push.default", "matching")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "wip.py", "x\n", "Not ready")
+        self.g(repo, "switch", "-q", "local-name")
+        before = self.g(repo, "ls-remote", "origin", "refs/heads/main")
+        self.run_option(repo, self.get(repo, "rewritten-after-push"), "force")
+        self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/main"), before)
+        self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/feature").split()[0],
+                         self.g(repo, "rev-parse", "HEAD"))
 
     def test_go_back_to_the_servers_version(self):
         repo = self.make("rewritten-after-push")
