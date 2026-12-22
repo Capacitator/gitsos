@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import textwrap
 from dataclasses import asdict
@@ -13,6 +15,15 @@ from .repo import Repo
 CODES = {"bold": "1", "dim": "2", "red": "1;31", "yellow": "1;33", "green": "32", "cyan": "36", "reset": "0"}
 TAG = {STUCK: ("STUCK", "red"), CAREFUL: ("CAREFUL", "yellow"), TIP: ("TIP", "cyan")}
 RISK_COLOR = {SAFE: "green", HISTORY: "yellow", LOSES: "red"}
+
+
+def visible(s: str) -> str:
+    """Replace control characters, which file names and commit messages may contain.
+
+    Printed raw, they could move the cursor or start a new line and fake a suggested command.
+    git usually still matches the file, because "?" is a wildcard; if not, the command just fails.
+    """
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", "?", s)
 
 
 class Paint:
@@ -76,8 +87,8 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
     risky = any(o.risk != SAFE for f in findings for o in f.options)
     for i, f in enumerate(findings, 1):
         tag, col = TAG[f.severity]
-        out.append(c(col, tag.ljust(8)) + c("bold", f.title))
-        for ln in textwrap.wrap(f.why, width - 4):
+        out.append(c(col, tag.ljust(8)) + c("bold", visible(f.title)))
+        for ln in textwrap.wrap(visible(f.why), width - 4):
             out.append("    " + ln)
         letters = "ABCDEF"
         for j, o in enumerate(f.options):
@@ -85,7 +96,7 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
             out.append("    " + c("bold", "%s) %s" % (letters[j], o.label)) + "  " + c(RISK_COLOR[o.risk], "[%s]" % o.risk))
             for s in o.steps:
                 if s.cmd:
-                    line = "$ " + s.cmd
+                    line = "$ " + visible(s.cmd)
                     out.append("       " + c("cyan", line) + (c("dim", "   # " + s.note) if s.note and len(line) + len(s.note) < width - 14 else ""))
                     if s.note and len(line) + len(s.note) >= width - 14:
                         for ln in textwrap.wrap(s.note, width - 11):
@@ -97,6 +108,8 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
     if risky:
         out.append(c("dim", "Before a [%s] or [%s] command, bookmark where you are:" % (HISTORY.split()[0], "can lose")))
         out.append(c("dim", "  git branch backup-before-sos"))
+    if os.name == "nt":
+        out.append(c("dim", "Paste the commands into PowerShell, not cmd.exe: the quoting is different."))
     out.append(c("dim", "gitsos only read your repository. Copy the commands you want; nothing was run."))
     return "\n".join(out) + "\n"
 
