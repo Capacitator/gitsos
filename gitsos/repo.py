@@ -76,6 +76,30 @@ class Repo:
         a, b = out.split()
         return int(a), int(b)
 
+    def rewritten_after_push(self) -> bool:
+        """True when every commit that only the server has is an old version of one of yours (amend, rebase).
+
+        Both must hold: the server's newest commit was once checked out here, and each of those commits still has a
+        counterpart on your branch: the same change, or the same author, author date and subject.
+        """
+        up = self.g("rev-parse", "-q", "--verify", "@{u}")
+        if not up or all(e.sha != up for e in self.reflog):
+            return False
+        # --cherry-pick leaves out commits whose exact change is also on the other side
+        sides = []
+        for side in ("--right-only", "--left-only"):
+            rc, out, _ = run(self.cwd, "log", "--no-show-signature", side, "--cherry-pick",
+                             "--format=%an%x1f%ae%x1f%at%x1f%s", "HEAD...@{u}")
+            if rc != 0:
+                return False
+            sides.append(out.splitlines())
+        old, mine = sides
+        for c in old:
+            if c not in mine:
+                return False
+            mine.remove(c)
+        return True
+
     @property
     def remotes(self) -> List[str]:
         return (self.g("remote") or "").split()

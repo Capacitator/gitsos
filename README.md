@@ -18,7 +18,7 @@ gitsos                                                     # also works as: git 
   A test checks that no file in `.git` changes, and the code can only call a whitelist of read-only git commands.
 - **Plain Python 3.9+, no dependencies, no network, no AI, no account.** Works offline.
 - **Every suggestion is labelled** `[safe]`, `[rewrites history]` or `[can lose uncommitted work]`.
-- **Every suggested command is tested.** The test suite builds 14 broken repositories, pastes the suggested
+- **Every suggested command is tested.** The test suite builds 15 broken repositories, pastes the suggested
   commands exactly as printed, and checks with plain git that the problem is gone and nothing was lost.
 
 ## Try it without risking anything

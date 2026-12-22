@@ -61,6 +61,54 @@ class Diagnosis(helpers.SandboxCase):
         f = self.get(self.make("diverged"), "diverged")
         self.assertIn("force", f.why)
 
+    def test_amend_after_push(self):
+        repo = self.make("rewritten-after-push")
+        self.assertIn("non-fast-forward", self.get(repo, "rewritten-after-push").why)
+        self.assertNotIn("diverged", self.ids(repo))
+
+    def test_new_message_after_push(self):
+        repo = self.make("rewritten-after-push")
+        self.g(repo, "reset", "-q", "--hard", "origin/feature")
+        self.g(repo, "commit", "-q", "--amend", "-m", "Add a search function")
+        self.assertIn("rewritten-after-push", self.ids(repo))
+
+    def test_rebase_after_push(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, "a.py", "a\n", "Add a")
+        sandbox.commit(repo, "b.py", "b\n", "Add b")
+        self.g(repo, "push", "-q", "-u", "origin", "feature")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "c.py", "c\n", "Add c")
+        self.g(repo, "switch", "-q", "feature")
+        self.g(repo, "rebase", "-q", "main")
+        self.assertIn("rewritten-after-push", self.ids(repo))
+        self.assertNotIn("diverged", self.ids(repo))
+
+    def test_someone_elses_commit_is_never_called_an_old_version(self):
+        # a teammate added a commit on top of the version you amended, and you fetched it
+        repo = self.make("rewritten-after-push")
+        mate = sandbox.other_clone(self.dest, os.path.join(self.dest, "origin.git"))
+        self.g(mate, "switch", "-q", "feature")
+        sandbox.commit(mate, "docs.md", "# docs\n", "Add docs")
+        self.g(mate, "push", "-q")
+        self.g(repo, "fetch", "-q")
+        self.assertIn("diverged", self.ids(repo))
+        self.assertNotIn("rewritten-after-push", self.ids(repo))
+        # even when it was checked out here once
+        mine = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "reset", "-q", "--hard", "origin/feature")
+        self.g(repo, "reset", "-q", "--hard", mine)
+        self.assertIn("diverged", self.ids(repo))
+        self.assertNotIn("rewritten-after-push", self.ids(repo))
+
+    def test_dropping_a_pushed_commit_is_not_a_rewrite(self):
+        repo = self.make("clean")
+        self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+        sandbox.commit(repo, "other.py", "x\n", "Something else")
+        self.assertIn("diverged", self.ids(repo))
+        self.assertNotIn("rewritten-after-push", self.ids(repo))
+
     def test_behind(self):
         self.assertIn("2 new commits", self.get(self.make("behind"), "behind").title)
 

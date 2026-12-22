@@ -112,6 +112,30 @@ class Fixes(helpers.SandboxCase):
         self.assertNotIn("diverged", self.ids(repo))
         self.g(repo, "push", "-q")
 
+    def test_force_with_lease_after_amend(self):
+        repo = self.make("rewritten-after-push")
+        self.assertNotEqual(sandbox.git(repo, "push", check=False).returncode, 0)
+        mine = self.g(repo, "rev-parse", "HEAD")
+        self.run_option(repo, self.get(repo, "rewritten-after-push"), "force")
+        self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/feature").split()[0], mine)
+        self.assertNotIn("rewritten-after-push", self.ids(repo))
+
+    def test_force_with_lease_does_not_delete_a_teammates_push(self):
+        repo = self.make("rewritten-after-push")
+        f = self.get(repo, "rewritten-after-push")
+        mate = sandbox.other_clone(self.dest, os.path.join(self.dest, "origin.git"))
+        self.g(mate, "switch", "-q", "feature")
+        sandbox.commit(mate, "docs.md", "# docs\n", "Add docs")
+        self.g(mate, "push", "-q")
+        cmd = next(o for o in f.options if o.key == "force").steps[1].cmd
+        self.assertNotEqual(sandbox.git(repo, *cmd.split()[1:], check=False).returncode, 0)
+
+    def test_go_back_to_the_servers_version(self):
+        repo = self.make("rewritten-after-push")
+        self.run_option(repo, self.get(repo, "rewritten-after-push"), "server")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), self.g(repo, "rev-parse", "origin/feature"))
+        self.assertNotIn("rewritten-after-push", self.ids(repo))
+
     def test_pull_when_behind(self):
         repo = self.make("behind")
         self.run_option(repo, self.get(repo, "behind"), "pull")

@@ -17,6 +17,7 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 | `lost-commits` | CAREFUL | commits in the HEAD reflog (last 30 days) that no ref can reach (`git rev-list <shas> --not --all`), minus old copies of amended/rebased commits | put it on a new branch; or move the current branch to it |
 | `dropped-stash` | CAREFUL | `--deep`: unreachable commits with 2+ parents and a `WIP on`/`On` subject (`git fsck`) | `git stash apply <sha>` |
 | `diverged` | CAREFUL | ahead and behind upstream | `pull --rebase`, `pull --no-rebase`. Warns against `push --force`. |
+| `rewritten-after-push` | CAREFUL | like `diverged`, but the server's tip is in the HEAD reflog and each commit only the server has matches one of yours (same change, or same author, author date and subject) | `push --force-with-lease`, or reset to the server's version |
 | `behind` | TIP | behind upstream only | `git pull --ff-only` |
 | `commits-on-main` | TIP | on `main`/`master`, ahead of upstream, not behind | move commits to a new branch and reset `main` |
 | `no-upstream` | TIP | branch with commits, a remote exists, no upstream | `git push -u` |

@@ -195,6 +195,19 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
         return []
     ahead, behind = ab
     up = r.upstream
+    if ahead and behind and r.rewritten_after_push():
+        return [Finding(
+            "rewritten-after-push", CAREFUL, "You changed commits that were already pushed to %s" % up,
+            "An amend or a rebase makes new commits, so the server still has the old version of your work (%d commit%s) "
+            "and `git push` is rejected as 'non-fast-forward'. `git pull` would bring the old version back next to the "
+            "new one." % (behind, "" if behind == 1 else "s"),
+            [Option("force", "Replace the old version on the server with yours", HISTORY,
+                    [Step(None, "only do this if nobody else works on this branch: their copy will no longer match"),
+                     Step("git push --force-with-lease", "stops if the server has newer commits than your last fetch; "
+                                                         "plain `--force` would delete them")]),
+             Option("server", "Or drop your new version and go back to what the server has", LOSES,
+                    [Step("git reset --hard " + q(up), "throws away uncommitted edits; commit or `git stash` first")])],
+        )]
     if ahead and behind:
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
