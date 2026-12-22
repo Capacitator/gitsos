@@ -24,6 +24,14 @@ def q(s: str) -> str:
     return shlex.quote(s)
 
 
+def qpath(path: str) -> str:
+    """Quote a file name for a git command. Shell quotes are not enough: git itself expands
+    * ? [ and a leading ":" in a path, so a file called "*" would mean every file."""
+    if path.startswith(":") or any(c in path for c in "*?[\\"):
+        path = ":(literal)" + path
+    return q(path)
+
+
 def ago(seconds: float) -> str:
     s = max(0, int(seconds))
     for unit, n in (("day", 86400), ("hour", 3600), ("minute", 60)):
@@ -54,7 +62,7 @@ def in_progress(r: Repo) -> List[Finding]:
     if not op:
         return []
     files = r.conflicted_files()
-    fl = " ".join(q(f) for f in files[:8]) + (" ..." if len(files) > 8 else "")
+    fl = " ".join(qpath(f) for f in files[:8]) + (" ..." if len(files) > 8 else "")
     conflict_steps = []
     if files:
         conflict_steps = [
@@ -262,7 +270,7 @@ def staged_by_mistake(r: Repo) -> List[Finding]:
         "staged", TIP, "%d file%s staged for the next commit" % (len(st), "" if len(st) == 1 else "s"),
         "If you did not mean to include everything, you can unstage without losing your edits.",
         [Option("unstage", "Unstage (your edits stay in the files)", SAFE,
-                [Step("git restore --staged -- " + " ".join(q(f) for f in st[:6]) + (" ..." if len(st) > 6 else ""))])],
+                [Step("git restore --staged -- " + " ".join(qpath(f) for f in st[:6]) + (" ..." if len(st) > 6 else ""))])],
     )]
 
 
