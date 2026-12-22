@@ -391,7 +391,9 @@ class ThrowsAwayResolutions(helpers.SandboxCase):
         self.g(repo, "merge", "--abort")
         self.g(repo, "format-patch", "-q", "-1", "-o", self.dest, "feature")
         patch = next(n for n in os.listdir(self.dest) if n.endswith(".patch"))
-        sandbox.git(repo, "am", "-3", os.path.join(self.dest, patch), check=False)
+        # on Windows the sandbox files have CRLF; without --keep-cr the patch does not match at all and nothing conflicts
+        sandbox.git(repo, "am", "-3", "--keep-cr", os.path.join(self.dest, patch), check=False)
+        self.assertEqual(self.g(repo, "diff", "--name-only", "--diff-filter=U"), "app.py")
         return repo
 
     def test_abort_and_skip_are_labelled(self):
