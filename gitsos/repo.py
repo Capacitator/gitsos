@@ -83,6 +83,11 @@ class Repo:
     def upstream(self) -> Optional[str]:
         return self.g("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 
+    @property
+    def upstream_ref(self) -> Optional[str]:
+        """Full name, e.g. refs/remotes/origin/main. Never starts with "-", for commands where "--" means files."""
+        return self.g("rev-parse", "--symbolic-full-name", "@{u}")
+
     def ahead_behind(self):
         if not self.upstream:
             return None
