@@ -7,7 +7,10 @@ import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from .git import run
+from .git import run, run_raw
+
+# Fixed options, so the user's git config cannot change what we compare or start a diff program.
+DIFF_OPTS = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none")
 
 CONFLICT_CODES = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 
@@ -215,6 +218,74 @@ class Repo:
         out = self.g("log", "-n", str(n), "--format=%P", "HEAD") or ""
         return set(out.split())
 
+    # -- squash merges ---------------------------------------------------
+    def _patch(self, a: str, b: str, context: int = 3):
+        """The diff a..b as (text without line numbers, hunks), or None. A hunk is (file, old start, lines added).
+
+        The text is the same after other commits moved the lines; _shifted() then checks they are the same lines.
+        """
+        rc, out = run_raw(self.top, "diff", *DIFF_OPTS, "--submodule=short", "--full-index", "-U%d" % context, a, b, "--")
+        if rc != 0:
+            return None
+        lines, hunks, index, name = [], [], b"", b""
+        for ln in out.split(b"\n"):
+            if ln.startswith(b"index "):
+                index = ln
+            elif ln.startswith(b"@@ "):
+                old, new = [[int(n) for n in r[1:].split(b",")] for r in ln.split()[1:3]]
+                hunks.append((name, old[0], (new + [1])[1] - (old + [1])[1]))
+                lines.append(b"@@")
+            elif ln.startswith(b"Binary files "):
+                lines += [index, ln]  # no text to compare, so the exact blobs must match
+            else:
+                if ln.startswith(b"diff --git "):
+                    name = ln
+                lines.append(ln)
+        return b"\n".join(lines), hunks
+
+    def _shifted(self, hunks, a: str, b: str) -> Optional[list]:
+        """Where these hunks of commit `a` start in the later commit `b`, or None."""
+        moves = self._patch(a, b, context=0)
+        if moves is None:
+            return None
+        return [(f, start + sum(d for g, s, d in moves[1] if g == f and s < start)) for f, start, _ in hunks]
+
+    def _main_tips(self) -> List[str]:
+        """Where a squash merge would land: the current branch, its upstream and the default branches."""
+        names = ["HEAD", "@{u}", "refs/heads/main", "refs/heads/master"]
+        for rem in self.remotes:
+            names += ["refs/remotes/%s/%s" % (rem, b) for b in ("HEAD", "main", "master")]
+        shas = [self.g("rev-parse", "-q", "--verify", n + "^{commit}") for n in names]
+        return list(dict.fromkeys(s for s in shas if s))
+
+    def squashed_into(self, tip: str, max_commits: int = 500) -> Optional[str]:
+        """The commit on a main branch that contains ALL the changes of the branch that ended at `tip`, or None.
+
+        Only an exact match counts: hiding work that is really lost is worse than a false alarm.
+        """
+        for main in self._main_tips():
+            fork = self.g("merge-base", tip, main)
+            if not fork or fork in (tip, main):
+                continue
+            rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", fork, tip, "--")
+            files = set(out.splitlines())
+            if rc != 0 or not files:
+                continue
+            rc, out, _ = run(self.top, "log", *DIFF_OPTS, "--no-show-signature", "--no-merges", "--name-only",
+                             "-n", str(max_commits), "--format=%x1e%H", fork + ".." + main, "--")
+            want = None
+            for entry in out.split("\x1e")[1:] if rc == 0 else []:
+                sha, _, names = entry.partition("\n")
+                if {n for n in names.split("\n") if n} != files:
+                    continue  # cheap test first; diffs are only read for commits that touch the same files
+                want = want or self._patch(fork, tip)
+                got = self._patch(sha + "^", sha)
+                # equal text can still be an edit to another copy of the same lines, so the place must match too
+                if want and got and want[0] == got[0] and \
+                        [h[:2] for h in got[1]] == self._shifted(want[1], fork, sha + "^"):
+                    return sha
+        return None
+
     def lost_tips(self, max_age_days: int = 30, limit: int = 3, include_copies: bool = False):
         """Commits you recently had checked out that no branch, tag, remote or stash can reach.
 
@@ -239,11 +310,15 @@ class Repo:
         copies = self.reachable_subjects()
         siblings = self.reachable_parents()
         res = []
+        skipped, squashed = [], []
         for t in tips:
             if any(self.is_ancestor(t, r["sha"]) for r in res):
                 continue
+            if any(self.is_ancestor(t, s) for s in squashed):
+                continue  # an earlier commit of a branch that was squash-merged
             subj = self.subject(t)
             if not include_copies and subj in copies:
+                skipped.append(t)
                 continue  # almost always the old copy of a rebased or amended commit
             idx = next(i for i, e in enumerate(log) if e.sha == t)
             moved_by = log[idx - 1].action if idx > 0 else ""
@@ -251,6 +326,13 @@ class Repo:
             parent = self.g("rev-parse", "-q", "--verify", t + "^")
             if not include_copies and int(n or 1) == 1 and parent in siblings:
                 continue  # replaced by a sibling with the same parent: that is what `commit --amend` does
+            if not include_copies:
+                # the branch may have ended at a later commit that was skipped above as a copy
+                ends = [t] + [s for s in skipped if self.is_ancestor(t, s)]
+                end = next((s for s in ends if self.squashed_into(s)), None)
+                if end:
+                    squashed.append(end)
+                    continue
             res.append({
                 "sha": t, "subject": subj, "count": int(n or 1),
                 "when": log[idx].ts, "moved_by": moved_by,

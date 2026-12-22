@@ -107,6 +107,127 @@ class Diagnosis(helpers.SandboxCase):
         self.assertNotIn("lost-commits", [f.id for f in diagnose(r)])
 
 
+class SquashMerged(helpers.SandboxCase):
+    """Quiet when the whole branch is in main, loud when anything at all is missing."""
+
+    def squash(self, repo, change=None, msg="Feature (#1)", more=None):
+        """Squash-merge 'feature' into main, optionally edit the result, commit more on feature, delete it."""
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, "merge", "-q", "--squash", "feature")
+        if change:
+            change()
+        self.g(repo, "commit", "-q", "-m", msg)
+        if more:
+            self.g(repo, "switch", "-q", "feature")
+            more()
+            self.g(repo, "switch", "-q", "main")
+        self.g(repo, "branch", "-D", "feature")
+
+    def feature(self, *files):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        for i, (name, data) in enumerate(files):
+            self.put(repo, name, data)
+            self.g(repo, "commit", "-q", "-m", "Step %d" % i)
+        return repo
+
+    def put(self, repo, name, data):
+        with open(os.path.join(repo, name), "wb") as f:
+            f.write(data)
+        self.g(repo, "add", "--", name)
+
+    def test_squash_merged_branch_is_quiet(self):
+        repo = self.make("squash-merged")
+        self.assertEqual([f.id for f in self.findings(repo) if f.severity != "tip"], [])
+        self.assertIn("lost-commits", self.ids(repo, include_copies=True))
+
+    def test_quiet_from_a_subfolder_and_with_odd_config(self):
+        repo = self.make("squash-merged")
+        for k, v in (("diff.relative", "true"), ("diff.noprefix", "true"), ("color.ui", "always"),
+                     ("diff.external", "false"), ("log.showSignature", "true"), ("diff.renames", "copies")):
+            self.g(repo, "config", k, v)
+        sub = os.path.join(repo, "sub")
+        os.mkdir(sub)
+        self.assertNotIn("lost-commits", self.ids(sub))
+
+    def test_quiet_when_only_the_server_has_the_squash(self):
+        repo = self.make("squash-merged")
+        self.g(repo, "reset", "-q", "--hard", "HEAD~2")
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_quiet_when_the_squash_reuses_the_last_subject(self):
+        repo = self.feature(("a.py", b"a\n"), ("b.py", b"b\n"), ("c.py", b"c\n"))
+        self.squash(repo, msg="Step 2")
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_quiet_when_main_moved_lines_in_the_same_file(self):
+        body = b"".join(b"line %d\n" % i for i in range(40))
+        repo = self.make("clean")
+        self.put(repo, "f.txt", body)
+        self.g(repo, "commit", "-q", "-m", "Add f")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        self.put(repo, "f.txt", body.replace(b"line 30\n", b"line thirty\n"))
+        self.g(repo, "commit", "-q", "-m", "Spell out 30")
+        self.put(repo, "g.txt", b"g\n")
+        self.g(repo, "commit", "-q", "-m", "Add g")
+        self.g(repo, "switch", "-q", "main")
+        self.put(repo, "f.txt", b"new top\n" + body)
+        self.g(repo, "commit", "-q", "-m", "Add a top line")
+        self.squash(repo)
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_commit_made_after_the_squash_is_still_lost(self):
+        repo = self.feature(("a.py", b"a\n"), ("b.py", b"b\n"))
+        self.squash(repo, more=lambda: sandbox.commit(repo, "late.py", "late\n", "Late work"))
+        self.assertIn("Late work", self.get(repo, "lost-commits").title)
+
+    def test_partly_merged_branch_is_still_lost(self):
+        repo = self.feature(("a.py", b"a\n"), ("b.py", b"b\n"))
+        self.squash(repo, change=lambda: self.g(repo, "rm", "-q", "-f", "b.py"))
+        self.assertIn("lost-commits", self.ids(repo))
+
+    def test_nearly_equal_contents_are_still_lost(self):
+        # same file names, but the bytes in main differ in a way that is easy to miss
+        for what, mine, theirs in (("indentation", b"if x:\n    y\n", b"if x:\n  y\n"),
+                                   ("latin-1 letters", b"caf\xe9\n", b"caf\xe8\n"),
+                                   ("line endings", b"a\r\n", b"a\n"),
+                                   ("binary", b"\0\1\2", b"\0\1\3")):
+            with self.subTest(what):
+                repo = self.feature(("a.py", b"a\n"), ("f.dat", mine))
+                self.squash(repo, change=lambda: self.put(repo, "f.dat", theirs))
+                self.assertIn("lost-commits", self.ids(repo))
+
+    def test_same_edit_in_another_place_is_still_lost(self):
+        # the same lines around it, so without line numbers both diffs look equal
+        block = b"retry:\n  a: 1\n  b: 2\n  c: 3\n  on: false\n  d: 4\n  e: 5\n  f: 6\n"
+        changed = block.replace(b"false", b"true")
+        for what, top in (("other line", b""), ("same line number, main got a header", b"# top\n" * 8)):
+            with self.subTest(what):
+                repo = self.make("clean")
+                self.put(repo, "f.yml", block * 3)
+                self.g(repo, "commit", "-q", "-m", "Add f")
+                self.g(repo, "switch", "-q", "-c", "feature")
+                self.put(repo, "f.yml", block + changed.replace(b"true", b"yes") + block)
+                self.g(repo, "commit", "-q", "-m", "Try yes")
+                self.put(repo, "f.yml", block + changed + block)
+                self.g(repo, "commit", "-q", "-m", "Retry the second")
+                self.g(repo, "switch", "-q", "main")
+                if top:
+                    self.put(repo, "f.yml", top + block * 3)
+                    self.g(repo, "commit", "-q", "-m", "Add a header")
+                self.put(repo, "f.yml", top + changed + block * 2)
+                self.g(repo, "commit", "-q", "-m", "Retry the first")
+                sandbox.commit(repo, "z.py", "z\n", "Something later")
+                self.g(repo, "branch", "-D", "feature")
+                self.assertIn("lost-commits", self.ids(repo))
+
+    def test_binary_and_strange_file_names_are_quiet_when_merged(self):
+        repo = self.feature(("logo.png", b"\0\1\2"), ("a b\n\x1e;$(x).txt", b"x\n"), ("-n", b"y\n"),
+                            ("caf\u00e9.txt", b"caf\xe9\n"))
+        self.squash(repo)
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+
 class EdgeCases(helpers.SandboxCase):
     def test_not_a_repo(self):
         import tempfile

@@ -14,7 +14,7 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 | `am` | STUCK | `rebase-apply/applying` | continue, skip, abort |
 | `bisect` | STUCK | `BISECT_LOG` | `git bisect reset` |
 | `detached-head` | CAREFUL if commits exist that no branch/tag/remote has, else TIP | `HEAD` is not a branch | save to a new branch, or go back to the previous branch (taken from the reflog) |
-| `lost-commits` | CAREFUL | commits in the HEAD reflog (last 30 days) that no ref can reach (`git rev-list <shas> --not --all`), minus old copies of amended/rebased commits | put it on a new branch; or move the current branch to it |
+| `lost-commits` | CAREFUL | commits in the HEAD reflog (last 30 days) that no ref can reach (`git rev-list <shas> --not --all`), minus old copies of amended/rebased commits and branches that were squash-merged | put it on a new branch; or move the current branch to it |
 | `dropped-stash` | CAREFUL | `--deep`: unreachable commits with 2+ parents and a `WIP on`/`On` subject (`git fsck`) | `git stash apply <sha>` |
 | `diverged` | CAREFUL | ahead and behind upstream | `pull --rebase`, `pull --no-rebase`. Warns against `push --force`. |
 | `behind` | TIP | behind upstream only | `git pull --ff-only` |
@@ -25,3 +25,5 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 
 Quiet by design: an in-progress rebase does not also report a "detached HEAD" or "lost commits"; a plain
 commit that is already pushed produces no tip; old copies from amend/rebase are not "lost".
+A deleted branch is only treated as squash-merged when one commit on the current branch, its upstream or `main`/`master`
+makes exactly the same change as the whole branch. If the squash was edited, or had conflicts, it is still reported.
