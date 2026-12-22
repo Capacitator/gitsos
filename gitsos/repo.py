@@ -196,6 +196,24 @@ class Repo:
         out = self.g("log", "-n", str(n), "--format=%P", "HEAD") or ""
         return set(out.split())
 
+    def _raw_changes(self, base: str, tip: str) -> set[str]:
+        # Compare quoted paths, file modes and complete object IDs, not patch
+        # text or rename guesses. Do not compare output with decoding loss.
+        rc, out, _ = run(
+            self.cwd, "diff", "--raw", "--no-abbrev", "--no-renames",
+            "--no-relative", "--no-ext-diff", "--no-textconv",
+            "--ignore-submodules=none", base, tip, "--",
+        )
+        return set(out.rstrip("\n").split("\n")) if rc == 0 and out and "\ufffd" not in out else set()
+
+    def _changes_in_head(self, tip: str, head: str) -> bool:
+        bases = (self.g("merge-base", "--all", tip, head) or "").split()
+        if len(bases) != 1:
+            return False
+        base = bases[0]
+        changes = self._raw_changes(base, tip)
+        return bool(changes) and changes <= self._raw_changes(base, head)
+
     def lost_tips(self, max_age_days: int = 30, limit: int = 3, include_copies: bool = False):
         """Commits you recently had checked out that no branch, tag, remote or stash can reach.
 
@@ -219,9 +237,11 @@ class Repo:
         tips = [c for c in cands if c in unreachable]
         copies = self.reachable_subjects()
         siblings = self.reachable_parents()
+        head = None if include_copies else self.g("rev-parse", "--verify", "HEAD")
+        grouped_tips = []
         res = []
         for t in tips:
-            if any(self.is_ancestor(t, r["sha"]) for r in res):
+            if any(self.is_ancestor(t, seen_tip) for seen_tip in grouped_tips):
                 continue
             subj = self.subject(t)
             if not include_copies and subj in copies:
@@ -232,6 +252,9 @@ class Repo:
             parent = self.g("rev-parse", "-q", "--verify", t + "^")
             if not include_copies and int(n or 1) == 1 and parent in siblings:
                 continue  # replaced by a sibling with the same parent: that is what `commit --amend` does
+            grouped_tips.append(t)
+            if head and self._changes_in_head(t, head):
+                continue  # all net changes from this chain are still in HEAD
             res.append({
                 "sha": t, "subject": subj, "count": int(n or 1),
                 "when": log[idx].ts, "moved_by": moved_by,

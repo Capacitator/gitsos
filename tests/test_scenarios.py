@@ -25,6 +25,26 @@ class Diagnosis(helpers.SandboxCase):
         repo = self.make("deleted-branch")
         self.assertIn("Add refunds", self.get(repo, "lost-commits").title)
 
+    def test_squash_merged_branch_is_not_lost(self):
+        repo = self.make("squash-merged")
+        self.assertNotIn("lost-commits", self.ids(repo))
+        finding = self.get(repo, "lost-commits", include_copies=True)
+        self.assertIn("Return a result", finding.title)
+        self.assertIn("2 commits", finding.title)
+
+    def test_partial_squash_does_not_hide_unmerged_work(self):
+        repo = self.make("squash-merged")
+        self.g(repo, "checkout", "-q", "HEAD~2")
+        sandbox.commit(repo, "search.py", "RESULTS = ['hello']\n", "Implement search")
+        sandbox.commit(repo, "filters.py", "FILTERS = []\n", "Implement filters")
+        self.g(repo, "switch", "-q", "main")
+        self.assertIn("Implement filters", self.get(repo, "lost-commits").title)
+
+    def test_later_edit_does_not_hide_unmatched_work(self):
+        repo = self.make("squash-merged")
+        sandbox.commit(repo, "search.py", "RESULTS = []\n", "Replace search results")
+        self.assertIn("Return a result", self.get(repo, "lost-commits").title)
+
     def test_detached_with_commits_is_careful(self):
         repo = self.make("detached-work")
         self.assertEqual(self.get(repo, "detached-head").severity, "careful")
