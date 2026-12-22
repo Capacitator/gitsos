@@ -294,11 +294,17 @@ def staged_by_mistake(r: Repo) -> List[Finding]:
         return []
     # ":/" is every file in the repository, also when the user is in a subfolder
     what = batches(st)[0] if len(st) <= 6 else ":/"
+    note = "all %d files" % len(st) if len(st) > 6 else ""
+    # the staged copy of these is not what is in the folder, and unstaging throws that copy away
+    differ = len(set(st) & set(r.status["modified"]))
+    if differ:
+        note += ("; " if note else "") + ("%d of them changed or deleted again after `git add`: the staged version is "
+                                          "thrown away, only what is in the folder now is kept" % differ)
     return [Finding(
         "staged", TIP, "%d file%s staged for the next commit" % (len(st), "" if len(st) == 1 else "s"),
         "If you did not mean to include everything, you can unstage without losing your edits.",
-        [Option("unstage", "Unstage (your edits stay in the files)", SAFE,
-                [Step("git restore --staged -- " + what, "all %d files" % len(st) if len(st) > 6 else "")])],
+        [Option("unstage", "Unstage (your edits stay in the files)", LOSES if differ else SAFE,
+                [Step("git restore --staged -- " + what, note)])],
     )]
 
 

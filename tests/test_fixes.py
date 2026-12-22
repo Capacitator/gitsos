@@ -9,6 +9,7 @@ import unittest
 
 import helpers
 from gitsos import sandbox
+from gitsos.model import LOSES, SAFE
 
 
 def read(path):
@@ -286,6 +287,20 @@ class Fixes(helpers.SandboxCase):
                 self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
                 for name in names:
                     self.assertEqual(read(os.path.join(repo, name)), "x")
+
+    def test_unstage_is_not_called_safe_when_the_staged_version_is_the_only_one(self):
+        for n in (1, 9):
+            with self.subTest(n):
+                repo = self.make("clean")
+                names = ["n%d.txt" % i for i in range(n)]
+                for name in names:
+                    sandbox.write(repo, name, "x")
+                self.g(repo, "add", "--", *names)
+                self.assertEqual(self.get(repo, "staged").options[0].risk, SAFE)
+                os.remove(os.path.join(repo, "n0.txt"))
+                opt = self.get(repo, "staged").options[0]
+                self.assertEqual(opt.risk, LOSES)
+                self.assertIn("1 of them changed or deleted again", opt.steps[0].note)
 
     def test_unstage_many_files_from_a_subfolder(self):
         repo = self.make("clean")
