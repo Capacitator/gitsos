@@ -94,7 +94,7 @@ gitsos [path]            diagnose the repository containing path (default: here)
   --deep                 also look for dropped stashes (runs git fsck; slower on big repos)
   --days N               how far back to look for lost commits (default 30)
   --include-copies       also show old copies left by amend/rebase
-  --json                 machine-readable findings
+  --json                 machine-readable findings (fields: docs/JSON.md)
   --color auto|always|never
   --sandbox NAME|list    build a throwaway broken repo to practise on
 ```
