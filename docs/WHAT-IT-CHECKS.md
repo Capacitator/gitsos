@@ -26,5 +26,7 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 
 Quiet by design: an in-progress rebase does not also report a "detached HEAD" or "lost commits"; a plain
 commit that is already pushed produces no tip; old copies from amend/rebase are not "lost".
+A commit counts as an old copy when it was amended according to the reflog, or when a commit you still have has the same
+subject, or the same parent plus the same author and author date, or the same parent and the same files.
 A deleted branch is only treated as squash-merged when one commit on the current branch, its upstream or `main`/`master`
 makes exactly the same change as the whole branch. If the squash was edited, or had conflicts, it is still reported.

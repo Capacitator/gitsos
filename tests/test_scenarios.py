@@ -181,6 +181,81 @@ class Diagnosis(helpers.SandboxCase):
         repo = self.make("amended")
         self.assertIn("lost-commits", self.ids(repo, include_copies=True))
 
+    def lose_one_commit(self, repo):
+        """One commit on a branch, main moves on from the same parent, the branch is deleted."""
+        self.g(repo, "switch", "-q", "-c", "feature")
+        with mock.patch.dict(sandbox.IDENT, GIT_AUTHOR_DATE="2024-01-01T00:00:00"):
+            sandbox.commit(repo, "pay.py", "pay\n", "Add payments")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
+        self.g(repo, "branch", "-D", "feature")
+
+    def test_deleted_branch_with_one_commit_is_lost(self):
+        repo = self.make("clean")
+        self.lose_one_commit(repo)
+        f = self.get(repo, "lost-commits")
+        self.assertIn("1 commit that", f.title)
+        self.assertIn("Add payments", f.title)
+        self.run_option(repo, f, "rescue")
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_deleted_branch_with_one_amended_commit_is_lost_once(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        with mock.patch.dict(sandbox.IDENT, GIT_AUTHOR_DATE="2024-01-01T00:00:00"):
+            sandbox.commit(repo, "pay.py", "pay\n", "Add paymets")
+        self.g(repo, "commit", "-q", "--amend", "-m", "Add payments")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
+        self.g(repo, "branch", "-D", "feature")
+        self.assertEqual([f.title[-14:] for f in self.findings(repo) if f.id == "lost-commits"], ["'Add payments'"])
+
+    def test_one_commit_dropped_by_reset_is_lost_after_new_work(self):
+        repo = self.make("clean")
+        with mock.patch.dict(sandbox.IDENT, GIT_AUTHOR_DATE="2024-01-01T00:00:00"):
+            sandbox.commit(repo, "pay.py", "pay\n", "Add payments")
+        self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+        sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
+        self.assertIn("Add payments", self.get(repo, "lost-commits").title)
+
+    def test_replaced_commits_are_quiet_after_main_moves_on(self):
+        # every way here gives the commit a new message, so the subject cannot be what hides it
+        reword = {"GIT_SEQUENCE_EDITOR": "sed -i.bak 's/^pick/reword/'", "GIT_EDITOR": "echo Reworded >"}
+        ways = {
+            "amend": lambda r: self.g(r, "commit", "-q", "--amend", "-m", "New name"),
+            "amend twice, other content": lambda r: (
+                sandbox.write(r, "pay.py", "x\n"), self.g(r, "commit", "-q", "-a", "--amend", "-m", "New"),
+                sandbox.write(r, "pay.py", "y\n"), self.g(r, "commit", "-q", "-a", "--amend", "-m", "Newer")),
+            "amend with a new author": lambda r: self.g(
+                r, "commit", "-q", "--amend", "-m", "New name", "--author=B <b@example.com>", "--date=2023-01-01T00:00:00"),
+            "reword in a rebase": lambda r: self.g(r, "rebase", "-q", "-i", "HEAD~1"),
+            "undo, then commit again": lambda r: (
+                self.g(r, "reset", "-q", "--soft", "HEAD~1"),
+                self.g(r, "commit", "-q", "-m", "New name", "--date=2023-01-01T00:00:00")),
+        }
+        for what, change in ways.items():
+            with self.subTest(what):
+                repo = self.make("clean")
+                self.g(repo, "switch", "-q", "-c", "feature")
+                sandbox.commit(repo, "pay.py", "pay\n", "Old name")
+                with mock.patch.dict(sandbox.IDENT, reword):
+                    change(repo)
+                self.assertNotIn("Old name", self.g(repo, "log", "--format=%s"))
+                self.assertNotIn("lost-commits", self.ids(repo))
+                self.g(repo, "switch", "-q", "main")
+                sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
+                self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_undone_merge_is_quiet(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, "f.py", "f\n", "Feature work")
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, "merge", "-q", "--no-ff", "--no-edit", "feature")
+        self.g(repo, "reset", "-q", "--merge", "HEAD~1")
+        sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
+        self.assertNotIn("lost-commits", self.ids(repo))
+
     def test_dropped_stash_needs_deep(self):
         repo = self.make("dropped-stash")
         self.assertNotIn("dropped-stash", self.ids(repo))

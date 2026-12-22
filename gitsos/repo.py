@@ -12,6 +12,8 @@ from .git import run, run_raw
 # Fixed options, so the user's git config cannot change what we compare or start a diff program.
 DIFF_OPTS = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none")
 
+ORIGIN = "%P%x1f%T%x1f%an%x1f%ae%x1f%at"
+
 CONFLICT_CODES = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 
 
@@ -263,6 +265,20 @@ class Repo:
         out = self.g("log", "-n", str(n), "--format=%P", "HEAD") or ""
         return set(out.split())
 
+    def reachable_origins(self, n: int = 1000) -> set:
+        """(first parent, author and date) and (first parent, tree) of recent commits on any branch.
+
+        Amending or rewording a commit keeps the first pair; undoing it and committing the same files again keeps
+        the second. A lost commit that shares either pair was replaced, not lost.
+        """
+        out = self.g("log", "-n", str(n), "--format=" + ORIGIN, "HEAD", "--branches", "--remotes", "--") or ""
+        found = set()
+        for ln in out.split("\n"):
+            parents, _, rest = ln.partition("\x1f")
+            tree, _, who = rest.partition("\x1f")
+            found |= {(parents.split(" ")[0], who), (parents.split(" ")[0], tree)}
+        return found
+
     # -- squash merges ---------------------------------------------------
     def _patch(self, a: str, b: str, context: int = 3):
         """The diff a..b as (text without line numbers, hunks), or None. A hunk is (file, old start, lines added).
@@ -353,7 +369,8 @@ class Repo:
         unreachable = set(out.split())
         tips = [c for c in cands if c in unreachable]
         copies = self.reachable_subjects()
-        siblings = self.reachable_parents()
+        siblings, origins = self.reachable_parents(), self.reachable_origins()
+        amended = {old.sha for new, old in zip(log, log[1:]) if new.action.startswith("commit (amend)")}
         res = []
         skipped, squashed = [], []
         for t in tips:
@@ -361,6 +378,8 @@ class Repo:
                 continue
             if any(self.is_ancestor(t, s) for s in squashed):
                 continue  # an earlier commit of a branch that was squash-merged
+            if not include_copies and t in amended:
+                continue  # the new version is on a branch, or is a tip of its own
             subj = self.subject(t)
             if not include_copies and subj in copies:
                 skipped.append(t)
@@ -368,9 +387,14 @@ class Repo:
             idx = next(i for i, e in enumerate(log) if e.sha == t)
             moved_by = log[idx - 1].action if idx > 0 else ""
             n = self.g("rev-list", "--count", t, "--not", "--all")
-            parent = self.g("rev-parse", "-q", "--verify", t + "^")
-            if not include_copies and int(n or 1) == 1 and parent in siblings:
-                continue  # replaced by a sibling with the same parent: that is what `commit --amend` does
+            parents, tree, who = ((self.g("log", "-1", "--format=" + ORIGIN, t) or "").split("\x1f", 2) + ["", ""])[:3]
+            parents = parents.split()
+            if not include_copies and int(n or 1) == 1 and parents:
+                # A sibling alone proves nothing: other work can start from the same parent.
+                if (parents[0], who) in origins or (parents[0], tree) in origins:
+                    continue  # amended, reworded in a rebase, or committed again
+                if len(parents) > 1 and parents[0] in siblings:
+                    continue  # a merge that was undone; both sides still exist
             if not include_copies:
                 # the branch may have ended at a later commit that was skipped above as a copy
                 ends = [t] + [s for s in skipped if self.is_ancestor(t, s)]
