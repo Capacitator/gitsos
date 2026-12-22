@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional
@@ -35,6 +36,8 @@ class Repo:
             raise NotARepo("not inside a git repository")
         self.top = out.strip()
         self.gitdir = self.g("rev-parse", "--absolute-git-dir") or os.path.join(self.top, ".git")
+        # where the user is, counted from the top of the repository: "" or e.g. "src/api/"
+        self.prefix = (self.g("rev-parse", "--show-prefix") or "").rstrip("/")
         self._reflog: Optional[List[ReflogEntry]] = None
         self._status: Optional[Dict[str, List[str]]] = None
 
@@ -48,6 +51,14 @@ class Repo:
 
     def path_in_gitdir(self, name: str) -> str:
         return os.path.join(self.gitdir, name)
+
+    def from_here(self, path: str) -> str:
+        """git reports paths from the top of the repository, but a pasted command reads them
+        from the folder the user is in. Turn the first kind into the second."""
+        if not self.prefix:
+            return path
+        rel = posixpath.relpath(path, self.prefix)
+        return rel + "/" if path.endswith("/") else rel
 
     def display_path(self, name: str) -> str:
         """Path of a file inside the git dir, as relative to where the user is."""
@@ -98,7 +109,7 @@ class Repo:
                 i += 1
                 if len(e) < 4:
                     continue
-                xy, path = e[:2], e[3:]
+                xy, path = e[:2], self.from_here(e[3:])
                 if xy[0] in "RC":
                     i += 1  # skip the "from" path of a rename/copy
                 if xy == "??":
@@ -116,7 +127,7 @@ class Repo:
     def conflicted_files(self) -> List[str]:
         # Ask for literal paths, without Git's own quoting or octal escapes.
         _, out, _ = run(self.cwd, "diff", "--name-only", "--diff-filter=U", "-z")
-        files = out.rstrip("\0").split("\0") if out else []
+        files = [self.from_here(f) for f in out.rstrip("\0").split("\0")] if out else []
         return files or self.status["conflicted"]
 
     # -- operations in progress -----------------------------------------
