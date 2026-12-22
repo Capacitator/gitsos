@@ -25,7 +25,7 @@ gitsos                                                     # also works as: git 
 ## Try it without risking anything
 
 ```bash
-gitsos --sandbox list          # every broken repository, and two healthy ones
+gitsos --sandbox list          # every broken repository, and a few healthy ones
 gitsos --sandbox rebase-conflict
 ```
 
@@ -73,8 +73,8 @@ Run on 182 git repositories of one developer's laptop (clones, work in progress,
 | time per repo | median 0.45 s, slowest 2.4 s |
 
 The one `CAREFUL` result was a real commit on a deleted branch (probably after a squash merge). That is the
-main known false-alarm class: gitsos now hides branches whose whole change is in `main` as one commit, but a squash
-that was edited or had conflicts still looks like lost work. Tips such as "you just made a commit, here is how to undo it"
+main known false-alarm class: gitsos now hides branches whose whole change is already in `main`, but a squash that
+was edited on the way in can still look like lost work. Tips such as "you just made a commit, here is how to undo it"
 are intentionally shown for any commit from the last 24 hours that is not pushed.
 
 ## Limits (read these)

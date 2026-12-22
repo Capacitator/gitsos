@@ -347,6 +347,26 @@ class Repo:
                     return sha
         return None
 
+    def _raw_changes(self, base: str, tip: str) -> set[str]:
+        # Compare quoted paths, file modes and complete object IDs, not patch
+        # text or rename guesses. Do not compare output with decoding loss.
+        rc, out, _ = run(
+            self.top, "diff", *DIFF_OPTS, "--raw", "--no-abbrev", base, tip, "--",
+        )
+        return set(out.rstrip("\n").split("\n")) if rc == 0 and out and "\ufffd" not in out else set()
+
+    def _changes_in_head(self, tip: str, head: str) -> bool:
+        """True when every file the lost branch changed is byte for byte the same in HEAD, however it got there.
+
+        squashed_into() covers the other case: the files were edited again, but one commit made the same change.
+        """
+        bases = (self.g("merge-base", "--all", tip, head) or "").split()
+        if len(bases) != 1:
+            return False
+        base = bases[0]
+        changes = self._raw_changes(base, tip)
+        return bool(changes) and changes <= self._raw_changes(base, head)
+
     def lost_tips(self, max_age_days: int = 30, limit: int = 3, include_copies: bool = False):
         """Commits you recently had checked out that no branch, tag, remote or stash can reach.
 
@@ -371,6 +391,7 @@ class Repo:
         copies = self.reachable_subjects()
         siblings, origins = self.reachable_parents(), self.reachable_origins()
         amended = {old.sha for new, old in zip(log, log[1:]) if new.action.startswith("commit (amend)")}
+        head = self.head or "HEAD"
         res = []
         skipped, squashed = [], []
         for t in tips:
@@ -398,7 +419,7 @@ class Repo:
             if not include_copies:
                 # the branch may have ended at a later commit that was skipped above as a copy
                 ends = [t] + [s for s in skipped if self.is_ancestor(t, s)]
-                end = next((s for s in ends if self.squashed_into(s)), None)
+                end = next((s for s in ends if self._changes_in_head(s, head) or self.squashed_into(s)), None)
                 if end:
                     squashed.append(end)
                     continue

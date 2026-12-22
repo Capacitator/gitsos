@@ -32,7 +32,7 @@ class NoPrograms(helpers.SandboxCase):
 
     def test_diff_programs_are_not_started(self):
         # these two read the contents of commits
-        for name in ("squash-merged", "rewritten-after-push"):
+        for name in ("squash-merged", "squash-merged-pr", "rewritten-after-push"):
             with self.subTest(name):
                 repo = self.make(name)
                 script, marker = self.plant(repo, "diff")

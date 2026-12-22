@@ -27,6 +27,34 @@ class Diagnosis(helpers.SandboxCase):
         repo = self.make("deleted-branch")
         self.assertIn("Add refunds", self.get(repo, "lost-commits").title)
 
+    def test_squash_merged_branch_is_not_lost(self):
+        repo = self.make("squash-merged")
+        self.assertNotIn("lost-commits", self.ids(repo))
+        finding = self.get(repo, "lost-commits", include_copies=True)
+        self.assertIn("Return a result", finding.title)
+        self.assertIn("2 commits", finding.title)
+
+    def test_partial_squash_does_not_hide_unmerged_work(self):
+        repo = self.make("squash-merged")
+        self.g(repo, "checkout", "-q", "HEAD~2")
+        sandbox.commit(repo, "search.py", "RESULTS = ['hello']\n", "Implement search")
+        sandbox.commit(repo, "filters.py", "FILTERS = []\n", "Implement filters")
+        self.g(repo, "switch", "-q", "main")
+        self.assertIn("Implement filters", self.get(repo, "lost-commits").title)
+
+    def test_later_edit_of_a_merged_file_is_quiet(self):
+        repo = self.make("squash-merged")
+        sandbox.commit(repo, "search.py", "RESULTS = []\n", "Replace search results")
+        self.assertNotIn("lost-commits", self.ids(repo))  # the squash commit still has the old version
+
+    def test_later_edit_does_not_hide_unmatched_work(self):
+        repo = self.make("squash-merged")
+        # rewrite the squash itself, so that no commit has the branch's version any more
+        sandbox.write(repo, "search.py", "RESULTS = []\n")
+        self.g(repo, "add", "search.py")
+        self.g(repo, "commit", "-q", "--amend", "-m", "Add search feature")
+        self.assertIn("Return a result", self.get(repo, "lost-commits").title)
+
     def test_detached_with_commits_is_careful(self):
         repo = self.make("detached-work")
         self.assertEqual(self.get(repo, "detached-head").severity, "careful")
@@ -313,12 +341,12 @@ class SquashMerged(helpers.SandboxCase):
         self.g(repo, "add", "--", name)
 
     def test_squash_merged_branch_is_quiet(self):
-        repo = self.make("squash-merged")
+        repo = self.make("squash-merged-pr")
         self.assertEqual([f.id for f in self.findings(repo) if f.severity != "tip"], [])
         self.assertIn("lost-commits", self.ids(repo, include_copies=True))
 
     def test_quiet_from_a_subfolder_and_with_odd_config(self):
-        repo = self.make("squash-merged")
+        repo = self.make("squash-merged-pr")
         for k, v in (("diff.relative", "true"), ("diff.noprefix", "true"), ("color.ui", "always"),
                      ("diff.external", "false"), ("log.showSignature", "true"), ("diff.renames", "copies")):
             self.g(repo, "config", k, v)
@@ -327,7 +355,7 @@ class SquashMerged(helpers.SandboxCase):
         self.assertNotIn("lost-commits", self.ids(sub))
 
     def test_quiet_when_only_the_server_has_the_squash(self):
-        repo = self.make("squash-merged")
+        repo = self.make("squash-merged-pr")
         self.g(repo, "reset", "-q", "--hard", "HEAD~2")
         self.assertNotIn("lost-commits", self.ids(repo))
 
@@ -351,6 +379,28 @@ class SquashMerged(helpers.SandboxCase):
         self.g(repo, "commit", "-q", "-m", "Add a top line")
         self.squash(repo)
         self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_quiet_when_the_branch_landed_in_pieces(self):
+        repo = self.feature(("a.py", b"a\n"), ("b.py", b"b\n"))
+        self.g(repo, "switch", "-q", "main")
+        for name in ("a.py", "b.py"):
+            self.g(repo, "checkout", "-q", "feature", "--", name)
+            self.g(repo, "commit", "-q", "-m", "Take " + name)
+        self.g(repo, "branch", "-D", "feature")
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_quiet_when_the_squash_also_has_another_file(self):
+        repo = self.feature(("a.py", b"a\n"), ("b.py", b"b\n"))
+        self.squash(repo, change=lambda: self.put(repo, "CHANGELOG", b"new\n"))
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_missing_file_mode_is_still_lost(self):
+        repo = self.feature(("a.py", b"a\n"), ("run.sh", b"x\n"))
+        self.g(repo, "update-index", "--chmod=+x", "run.sh")
+        self.g(repo, "commit", "-q", "-m", "Make it executable")
+        self.g(repo, "reset", "-q", "--hard")
+        self.squash(repo, change=lambda: self.g(repo, "update-index", "--chmod=-x", "run.sh"))
+        self.assertIn("Make it executable", self.get(repo, "lost-commits").title)
 
     def test_commit_made_after_the_squash_is_still_lost(self):
         repo = self.feature(("a.py", b"a\n"), ("b.py", b"b\n"))

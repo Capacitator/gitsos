@@ -88,6 +88,19 @@ def deleted_branch(dest):
 
 
 def squash_merged(dest):
+    repo, _ = base(dest)
+    git(repo, "switch", "-q", "-c", "search")
+    commit(repo, "search.py", "RESULTS = []\n", "Start search")
+    commit(repo, "search.py", "RESULTS = ['hello']\n", "Return a result")
+    git(repo, "switch", "-q", "main")
+    commit(repo, "about.txt", "Example project\n", "Describe the project")
+    git(repo, "merge", "--squash", "search")
+    git(repo, "commit", "-q", "-m", "Add search feature")
+    git(repo, "branch", "-D", "search")
+    return repo
+
+
+def squash_merged_pr(dest):
     repo, origin = base(dest)
     git(repo, "switch", "-q", "-c", "payments")
     commit(repo, "pay.py", "def pay():\n    pass\n", "Start payments")
@@ -214,13 +227,14 @@ def staged_mistake(dest):
 
 SCENARIOS = {
     "clean": clean, "wrong-branch": wrong_branch, "reset-hard": reset_hard,
-    "deleted-branch": deleted_branch, "detached-work": detached_work,
+    "deleted-branch": deleted_branch, "squash-merged": squash_merged,
+    "detached-work": detached_work,
     "merge-conflict": merge_conflict, "rebase-conflict": rebase_conflict,
     "cherry-pick-conflict": cherry_pick_conflict, "diverged": diverged, "behind": behind,
     "rewritten-after-push": rewritten_after_push,
     "lock-file": lock_file, "amended": amended, "dropped-stash": dropped_stash,
     "bisect": bisecting, "staged-mistake": staged_mistake,
-    "squash-merged": squash_merged,
+    "squash-merged-pr": squash_merged_pr,
 }
 
 DESCRIPTIONS = {
@@ -228,6 +242,7 @@ DESCRIPTIONS = {
     "wrong-branch": "two commits made on main that you meant for a feature branch",
     "reset-hard": "ran `git reset --hard HEAD~2` and lost two commits",
     "deleted-branch": "deleted a branch with unmerged work (git branch -D)",
+    "squash-merged": "deleted a branch after its changes were squash-merged",
     "detached-work": "committed while on a detached HEAD",
     "merge-conflict": "a merge stopped on a conflict",
     "rebase-conflict": "a rebase stopped on a conflict",
@@ -240,7 +255,7 @@ DESCRIPTIONS = {
     "dropped-stash": "dropped a stash (use --deep to find it)",
     "bisect": "stuck in the middle of git bisect",
     "staged-mistake": "git added files you did not mean to commit",
-    "squash-merged": "a pull request was squash-merged and its branch deleted (nothing is lost)",
+    "squash-merged-pr": "a pull request was squash-merged and its branch deleted (nothing is lost)",
 }
 assert set(SCENARIOS) == set(DESCRIPTIONS)
 
