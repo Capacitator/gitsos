@@ -165,6 +165,26 @@ class NamesLikeOptions(helpers.SandboxCase):
                                  self.g(repo, "rev-parse", "refs/remotes/--mirror/feature"))
                 self.assertNotIn("rewritten-after-push", self.ids(repo))
 
+    def test_plus_does_not_force_push_another_branch(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic")
+        sandbox.commit(repo, "a.py", "a\n", "Teammate's work")
+        self.g(repo, "push", "-q", "origin", "topic")
+        theirs = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+        self.g(repo, "switch", "-q", "-c", "+topic")
+        sandbox.commit(repo, "b.py", "b\n", "Mine")
+        self.run_option(repo, self.get(repo, "no-upstream"), "push")
+        heads = self.g(repo, "ls-remote", "origin")
+        self.assertIn(theirs + "\trefs/heads/topic", heads)
+        self.assertIn("refs/heads/+topic", heads)
+        # and once more for the push that does force, but only its own branch
+        self.g(repo, "commit", "-q", "--amend", "-m", "Mine, better")
+        self.run_option(repo, self.get(repo, "rewritten-after-push"), "force")
+        heads = self.g(repo, "ls-remote", "origin")
+        self.assertIn(theirs + "\trefs/heads/topic", heads)
+        self.assertIn(self.g(repo, "rev-parse", "HEAD") + "\trefs/heads/+topic", heads)
+
     def test_ordinary_names_get_no_dashes(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic")
