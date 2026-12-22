@@ -219,7 +219,8 @@ class NamesLikeOptions(helpers.SandboxCase):
     def test_ordinary_names_get_no_dashes(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic")
-        self.assertEqual(self.get(repo, "no-upstream").options[0].steps[0].cmd, "git push -u origin topic")
+        self.assertEqual(self.get(repo, "no-upstream").options[0].steps[0].cmd,
+                         "git push -u %s %s" % (q("origin"), q("topic")))
 
 
 if __name__ == "__main__":
