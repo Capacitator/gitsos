@@ -49,7 +49,7 @@ def run_raw(cwd, *args):
     if args and args[0] not in READ_ONLY_COMMANDS:
         raise ValueError("gitsos only runs read-only git commands, not %r" % (args[0],))
     try:
-        p = subprocess.run(["git", *args], cwd=cwd, env=ENV, capture_output=True)
+        p = subprocess.run(["git", *NO_PROGRAMS, *args], cwd=cwd, env=ENV, capture_output=True)
     except FileNotFoundError:
         raise GitMissing("git is not installed or not on PATH")
     return p.returncode, p.stdout

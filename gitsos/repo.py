@@ -93,8 +93,11 @@ class Repo:
     @property
     def upstream_push(self):
         """(remote, branch on that remote) of the upstream, or None, e.g. when the upstream is a local branch."""
-        out = self.g("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)",
-                     "refs/heads/%s" % self.branch) or ""
+        # the full name: with a tag of the same name, self.branch is "heads/<name>"
+        full = self.g("symbolic-ref", "-q", "HEAD")
+        if not full:
+            return None
+        out = self.g("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", full) or ""
         remote, _, ref = out.partition("\0")
         if remote in ("", ".") or not ref.startswith("refs/heads/"):
             return None
@@ -119,7 +122,10 @@ class Repo:
                              "--format=%an%x1f%ae%x1f%at%x1f%ce%x1f%ct%x1f%m%x1f%s", "HEAD...@{u}")
             if rc != 0:
                 return None
-            sides.append([ln.split("\x1f", 6) for ln in out.split("\n") if ln])
+            rows = [ln.split("\x1f", 6) for ln in out.split("\n") if ln]
+            if any(len(row) != 7 for row in rows):
+                return None  # e.g. a carriage return inside a subject; do not guess about a force push
+            sides.append(rows)
         old, mine = sides
         for o in old:
             new = next((m for m in mine if m[:4] == o[:4] and int(m[4]) >= seen[-1]

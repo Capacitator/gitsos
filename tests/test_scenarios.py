@@ -74,6 +74,14 @@ class Diagnosis(helpers.SandboxCase):
         self.g(repo, "commit", "-q", "--amend", "-m", "Add a search function")
         self.assertIn("rewritten-after-push", self.ids(repo))
 
+    def test_carriage_return_in_a_pushed_subject(self):
+        repo = self.make("rewritten-after-push")
+        self.g(repo, "commit", "-q", "--amend", "-m", "one\rtwo")
+        self.g(repo, "push", "-q", "--force")
+        sandbox.write(repo, "search.py", "x\n")
+        self.g(repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertIn("diverged", self.ids(repo))
+
     def test_rebase_after_push(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "feature")
@@ -314,6 +322,7 @@ class SquashMerged(helpers.SandboxCase):
                 self.g(repo, "branch", "-D", "feature")
                 self.assertIn("lost-commits", self.ids(repo))
 
+    @unittest.skipIf(os.name == "nt", "Windows does not allow these file names")
     def test_binary_and_strange_file_names_are_quiet_when_merged(self):
         repo = self.feature(("logo.png", b"\0\1\2"), ("a b\n\x1e;$(x).txt", b"x\n"), ("-n", b"y\n"),
                             ("caf\u00e9.txt", b"caf\xe9\n"))

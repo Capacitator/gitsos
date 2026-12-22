@@ -30,6 +30,18 @@ class NoPrograms(helpers.SandboxCase):
         self.look(repo)
         self.assertFalse(os.path.exists(marker))
 
+    def test_diff_programs_are_not_started(self):
+        # these two read the contents of commits
+        for name in ("squash-merged", "rewritten-after-push"):
+            with self.subTest(name):
+                repo = self.make(name)
+                script, marker = self.plant(repo, "diff")
+                for key in ("core.fsmonitor", "diff.external", "diff.x.command", "diff.x.textconv"):
+                    self.g(repo, "config", key, script)
+                sandbox.write(repo, ".git/info/attributes", "* diff=x\n")
+                self.look(repo)
+                self.assertFalse(os.path.exists(marker))
+
     def test_gpg_program_is_not_started(self):
         repo = self.make("clean")
         script, marker = self.plant(repo, "gpg")

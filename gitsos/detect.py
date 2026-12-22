@@ -216,7 +216,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
         # Name everything: a bare --force-with-lease trusts the last fetch, which editors do in the background,
         # and with push.default=matching it also pushes other branches.
         remote, name = dest
-        lease = "%s:%s" % (name, r.g("rev-parse", "--short", old))
+        lease = "%s:%s" % (name, r.short(old))
         ref = r.branch if r.branch == name else "%s:%s" % (r.branch, name)
         return [Finding(
             "rewritten-after-push", CAREFUL, "You changed commits that were already pushed to %s" % up,

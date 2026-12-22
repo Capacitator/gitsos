@@ -4,6 +4,7 @@ Each test builds a broken repository, runs the suggested commands for one option
 with plain git that the problem is really gone and no work was lost.
 """
 import os
+import shlex
 import unittest
 
 import helpers
@@ -128,10 +129,10 @@ class Fixes(helpers.SandboxCase):
         sandbox.commit(mate, "docs.md", "# docs\n", "Add docs")
         self.g(mate, "push", "-q")
         cmd = next(o for o in f.options if o.key == "force").steps[1].cmd
-        self.assertNotEqual(sandbox.git(repo, *cmd.split()[1:], check=False).returncode, 0)
+        self.assertNotEqual(sandbox.git(repo, *shlex.split(cmd)[1:], check=False).returncode, 0)
         # also after an editor fetched in the background
         self.g(repo, "fetch", "-q")
-        self.assertNotEqual(sandbox.git(repo, *cmd.split()[1:], check=False).returncode, 0)
+        self.assertNotEqual(sandbox.git(repo, *shlex.split(cmd)[1:], check=False).returncode, 0)
 
     def test_force_with_lease_pushes_only_this_branch(self):
         repo = self.make("rewritten-after-push")
@@ -145,6 +146,20 @@ class Fixes(helpers.SandboxCase):
         self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/main"), before)
         self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/feature").split()[0],
                          self.g(repo, "rev-parse", "HEAD"))
+
+    def test_force_with_lease_when_tags_look_like_the_branch_and_the_old_commit(self):
+        repo = self.make("rewritten-after-push")
+        old = self.g(repo, "rev-parse", "origin/feature")
+        self.g(repo, "tag", "feature", "main")
+        self.g(repo, "tag", "origin/feature", "main")
+        self.g(repo, "tag", old[:7], "main")
+        mine = self.g(repo, "rev-parse", "HEAD")
+        f = self.get(repo, "rewritten-after-push")
+        self.run_option(repo, f, "force")
+        self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/feature").split()[0], mine)
+        self.g(repo, "update-ref", "refs/remotes/origin/feature", old)
+        self.run_option(repo, f, "server")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), old)
 
     def test_go_back_to_the_servers_version(self):
         repo = self.make("rewritten-after-push")
