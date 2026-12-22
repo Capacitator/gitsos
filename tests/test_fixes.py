@@ -195,6 +195,30 @@ class Fixes(helpers.SandboxCase):
         for name in names:
             self.assertEqual(read(os.path.join(repo, name)), "x")
 
+    def test_filename_that_looks_like_an_option_is_not_one(self):
+        # Without "--" this file name turns the unstage command into one that discards edits.
+        repo = self.make("clean")
+        sandbox.write(repo, "app.py", "edited but not committed\n")
+        sandbox.write(repo, "--worktree", "x")
+        self.g(repo, "add", "--", "app.py", "--worktree")
+        self.run_option(repo, self.get(repo, "staged"), "unstage")
+        self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+        self.assertEqual(read(os.path.join(repo, "app.py")), "edited but not committed\n")
+
+    def test_conflicted_filename_is_quoted_and_not_an_option(self):
+        repo = self.make("clean")
+        name = "--caf\u00e9 it's $x.txt"
+        for branch, text in (("feature", "one\n"), ("main", "two\n")):
+            self.g(repo, "switch", "-q", *(["-c"] if branch == "feature" else []), branch)
+            sandbox.write(repo, name, text)
+            self.g(repo, "add", "--", name)
+            self.g(repo, "commit", "-q", "-m", "Add on " + branch)
+        sandbox.git(repo, "merge", "feature", check=False)
+        sandbox.write(repo, name, "both\n")
+        self.run_option(repo, self.get(repo, "merge"), "finish")
+        self.assertNotIn("merge", self.ids(repo))
+        self.assertEqual(self.g(repo, "show", "HEAD:" + name), "both")
+
 
 if __name__ == "__main__":
     unittest.main()

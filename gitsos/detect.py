@@ -60,7 +60,7 @@ def in_progress(r: Repo) -> List[Finding]:
         conflict_steps = [
             Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
                        "keep the version you want and delete those three marker lines"),
-            Step("git add " + fl, "tell git each file is resolved"),
+            Step("git add -- " + fl, "tell git each file is resolved"),
         ]
 
     if op == "rebase":
@@ -262,7 +262,7 @@ def staged_by_mistake(r: Repo) -> List[Finding]:
         "staged", TIP, "%d file%s staged for the next commit" % (len(st), "" if len(st) == 1 else "s"),
         "If you did not mean to include everything, you can unstage without losing your edits.",
         [Option("unstage", "Unstage (your edits stay in the files)", SAFE,
-                [Step("git restore --staged " + " ".join(q(f) for f in st[:6]) + (" ..." if len(st) > 6 else ""))])],
+                [Step("git restore --staged -- " + " ".join(q(f) for f in st[:6]) + (" ..." if len(st) > 6 else ""))])],
     )]
 
 
