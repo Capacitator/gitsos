@@ -7,7 +7,7 @@ from unittest import mock
 import helpers
 from gitsos import sandbox
 from gitsos.detect import q
-from gitsos.render import render_text
+from gitsos.render import render_json, render_text
 from gitsos.repo import Repo
 
 QUOTES = "'\u2018\u2019\u201a\u201b"  # PowerShell accepts any of these as a single quote
@@ -67,6 +67,37 @@ class ControlCharacters(helpers.SandboxCase):
         self.assertIn("git restore --staged -- 'two?lines.txt'", render_text(Repo(repo), self.findings(repo)))
         self.g(repo, "restore", "--staged", "--", "two?lines.txt")
         self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+
+    def test_right_to_left_characters_are_not_printed(self):
+        # with U+202E a terminal shows the rest of the line backwards
+        bidi = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic" + bidi)
+        sandbox.write(repo, "a" + bidi + "gpj.sh", "x")
+        self.g(repo, "add", "-A")
+        self.g(repo, "commit", "-q", "-m", "Subject " + bidi)
+        self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+        sandbox.write(repo, "b" + bidi + "gpj.sh", "x")
+        self.g(repo, "add", "-A")
+        fs = self.findings(repo)
+        self.assertEqual({f.id for f in fs}, {"lost-commits", "no-upstream", "staged"})
+        text = render_text(Repo(repo), fs)
+        self.assertEqual([ascii(ch) for ch in bidi if ch in text], [])
+        self.assertIn("branch topic????????????", text)
+        self.assertEqual([ch for ch in bidi if ch in render_json(Repo(repo), fs)], [])
+
+    def test_control_character_in_a_branch_name(self):
+        # git allows U+009B in a branch name; some terminals read it as the start of an escape sequence
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic\x9b2K")
+        self.assertNotIn("\x9b", render_text(Repo(repo), self.findings(repo)))
+
+    def test_hebrew_and_arabic_names_are_left_alone(self):
+        repo = self.make("clean")
+        for name in ("\u05e9\u05dc\u05d5\u05dd.txt", "\u0645\u0631\u062d\u0628\u0627.txt"):
+            sandbox.write(repo, name, "x")
+            self.g(repo, "add", "--", name)
+            self.assertIn(name, render_text(Repo(repo), self.findings(repo)))
 
 
 @unittest.skipIf(os.name == "nt", "Windows does not allow these file names")
