@@ -87,6 +87,24 @@ def deleted_branch(dest):
     return repo
 
 
+def squash_merged(dest):
+    repo, origin = base(dest)
+    git(repo, "switch", "-q", "-c", "payments")
+    commit(repo, "pay.py", "def pay():\n    pass\n", "Start payments")
+    commit(repo, "app.py", "def greet():\n    return 'hello, please pay'\n", "Ask for money")
+    git(repo, "push", "-q", "-u", "origin", "payments")
+    # what the "Squash and merge" + "Delete branch" buttons do on the server
+    mate = other_clone(dest, origin)
+    commit(mate, "docs.md", "# docs\n", "Add docs")
+    git(mate, "merge", "-q", "--squash", "origin/payments")
+    git(mate, "commit", "-q", "-m", "Add payments (#1)")
+    git(mate, "push", "-q", "origin", "main", ":payments")
+    git(repo, "switch", "-q", "main")
+    git(repo, "pull", "-q", "--ff-only", "--prune")
+    git(repo, "branch", "-D", "payments")
+    return repo
+
+
 def detached_work(dest):
     repo, _ = base(dest)
     git(repo, "checkout", "-q", "HEAD~1")
@@ -191,6 +209,7 @@ SCENARIOS = {
     "cherry-pick-conflict": cherry_pick_conflict, "diverged": diverged, "behind": behind,
     "lock-file": lock_file, "amended": amended, "dropped-stash": dropped_stash,
     "bisect": bisecting, "staged-mistake": staged_mistake,
+    "squash-merged": squash_merged,
 }
 
 DESCRIPTIONS = {
@@ -209,6 +228,7 @@ DESCRIPTIONS = {
     "dropped-stash": "dropped a stash (use --deep to find it)",
     "bisect": "stuck in the middle of git bisect",
     "staged-mistake": "git added files you did not mean to commit",
+    "squash-merged": "a pull request was squash-merged and its branch deleted (nothing is lost)",
 }
 assert set(SCENARIOS) == set(DESCRIPTIONS)
 

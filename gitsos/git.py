@@ -35,3 +35,15 @@ def run(cwd, *args):
     except FileNotFoundError:
         raise GitMissing("git is not installed or not on PATH")
     return p.returncode, p.stdout, p.stderr
+
+
+def run_raw(cwd, *args):
+    """Like run(), but returns (returncode, stdout as bytes). For comparing file contents, where decoding would
+    make different bytes look the same."""
+    if args and args[0] not in READ_ONLY_COMMANDS:
+        raise ValueError("gitsos only runs read-only git commands, not %r" % (args[0],))
+    try:
+        p = subprocess.run(["git", *args], cwd=cwd, env=ENV, capture_output=True)
+    except FileNotFoundError:
+        raise GitMissing("git is not installed or not on PATH")
+    return p.returncode, p.stdout
