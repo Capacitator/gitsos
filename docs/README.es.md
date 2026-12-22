@@ -2,83 +2,78 @@
 
 [English](../README.md) · **Español**
 
-**¿Atascado en git? Ejecuta `gitsos`. Lee tu repositorio y te dice, en lenguaje claro, qué pasó y qué escribir a continuación. Solo lectura: nunca modifica tu repo.**
+**¿Atascado con git? Ejecuta `gitsos`. Lee tu repositorio, te dice en lenguaje claro qué pasó y te da los comandos exactos para salir de ahí. Solo lectura: nunca modifica tu repositorio.**
 
 ![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
 
-## Pruébalo en 30 segundos
+Git rara vez pierde tu trabajo. Simplemente no te dice dónde está. `gitsos` lo encuentra y te dice cómo recuperarlo.
 
-Desde cualquier repositorio git:
+## Pruébalo de forma segura (sin tocar tu repositorio)
 
-```bash
-pipx run gitsos          # no permanent install
-# or
-uvx gitsos
-```
-
-¿No tienes pipx ni uv? Ejecútalo directamente, sin instalar nada:
+Necesitas [git](https://git-scm.com/) y Python 3.9 o superior. Comprueba tu versión con `python3 --version`.
 
 ```bash
-curl -sO https://raw.githubusercontent.com/Capacitator/gitsos/main/gitsos/gitsos.py && python3 gitsos.py
+git clone https://github.com/Capacitator/gitsos.git
+cd gitsos
+python3 -m gitsos --sandbox lost-commits
 ```
 
-Es un solo archivo, sin dependencias: solo la biblioteca estándar de Python 3.8+. ¿Quieres verlo en acción sin tocar tus propios repos? `gitsos --sandbox` crea repositorios de juguete en un directorio temporal y muestra el diagnóstico de cada uno.
+Esto crea un repositorio de juguete temporal con commits «perdidos» y ejecuta gitsos sobre él. Tu repositorio real no se toca.
 
-## Instalarlo
+## Úsalo en tu repositorio
 
 ```bash
-pipx install gitsos     # recommended
-pip install gitsos      # also works
+cd /path/to/your/repo
+python3 -m gitsos
 ```
 
-O el binario de Windows / macOS / Linux, sin Python, desde [Releases](https://github.com/Capacitator/gitsos/releases). No está firmado, así que Windows SmartScreen y macOS Gatekeeper te avisarán la primera vez; si eso te preocupa, usa pip o el archivo `gitsos.py` de arriba, que puedes leer antes de ejecutarlo.
+Si lo has clonado en otro sitio, ejecuta `PYTHONPATH=/path/to/gitsos python3 -m gitsos`.
+
+O instálalo con pipx:
+
+```bash
+pipx install git+https://github.com/Capacitator/gitsos.git
+gitsos
+```
 
 ## Demostración
 
 ![gitsos diagnosticando un rebase a medias](demo-rebase.svg)
 
-![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
+## ¿Qué escribiste? ¿Qué pasó? ¿Cuál es la solución?
 
-## Qué comprueba
+| Lo que escribiste | Lo que pasó | La solución |
+|---|---|---|
+| `git reset --hard HEAD~3` | Los 3 commits no están en ninguna rama, pero siguen en el reflog | gitsos te da el comando `git branch` exacto para recuperarlos |
+| `git checkout <commit>` | Estás en estado de HEAD desacoplado (detached HEAD); los commits nuevos aquí pueden perderse | gitsos te dice cómo volver a una rama sin perder trabajo |
+| `git rebase main` (con conflictos) | Rebase a medias, esperando a que resuelvas los conflictos | gitsos te dice qué archivos están en conflicto y cómo continuar o abortar |
+| `git pull` (rama divergida) | Tu rama y el remoto han divergido | gitsos te dice si debes hacer merge o rebase y el comando exacto |
+| `git stash` (olvidado) | El trabajo está guardado en un stash y puede que lo hayas olvidado | gitsos enumera tus stashes y cómo recuperarlos |
 
-| Estado | Qué te dice |
-|---|---|
-| Rebase, merge, cherry-pick o revert a medias | en qué punto estás y cómo continuarlo o abortarlo de forma segura |
-| Conflictos de merge | qué archivos están en conflicto y qué hacer con ellos |
-| HEAD detached | por qué está pasando y cómo volver a una rama sin perder trabajo |
-| Commits que creías perdidos | encuentra trabajo que ya no está en ninguna rama y te dice cómo recuperarlo |
-| Trabajo sin commitear | qué está en staging, qué no, y qué está sin trackear |
-| Rama por detrás / por delante / divergida | qué significa cada caso y qué comando lo resuelve |
-| Repositorio recién inicializado | todavía no hay commits y qué hacer a continuación |
-| Todo bien | limpio y al día, sin nada que hacer |
+Lista completa: [WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md). ¿Quieres el ejemplo completo con todos los detalles? Lee [EVIDENCE.md](EVIDENCE.md).
 
-Consulta [Qué comprueba](WHAT-IT-CHECKS.md) para ver la lista completa y el razonamiento detrás de cada diagnóstico.
+## ¿Por qué no preguntarle a una IA?
 
-## Solo lectura, por diseño
+Las respuestas genéricas sobre git no pueden ver tu repositorio. gitsos lee tu HEAD, tus ramas, tu reflog y el estado de tu árbol de trabajo reales, y luego te da comandos que coinciden con tu situación. No adivina.
 
-gitsos lee el estado de tu repositorio y nunca lo modifica. No ejecuta ningún comando que escriba en el repo, no envía nada a ningún sitio y no tiene dependencias: solo la biblioteca estándar de Python. Consulta [docs/EVIDENCE.md](EVIDENCE.md) para ver qué se ha verificado y cómo.
+## Límites
 
-## Uso
-
-```
-gitsos              # diagnose the current repository
-gitsos --sandbox    # build toy repositories and show each diagnosis
-gitsos --help
-```
+- Solo lectura. Nunca ejecuta comandos que modifiquen tu repositorio.
+- No es una herramienta de reparación. Te dice qué ejecutar; tú decides.
+- Salida en inglés. Hay traducciones del README en curso (consulta el issue n.º 5).
+- Requiere Python 3.9 o superior y git en el PATH.
+- No detecta todos los estados posibles de git. Consulta [WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md) para ver la lista completa.
 
 ## Contribuir
 
-Consulta [CONTRIBUTING.md](../CONTRIBUTING.md). Las correcciones de redacción y las traducciones del README son muy bienvenidas. La [lista de issues para empezar](GOOD-FIRST-ISSUES.md) es un buen punto de partida.
+- Empieza por la [lista de issues para empezar](GOOD-FIRST-ISSUES.md).
+- Añade una [traducción del README](https://github.com/Capacitator/gitsos/issues/5) (hindi, chino tradicional, español, portugués). Mantén los bloques de código en inglés y los comandos sin cambios.
+- Añade un nuevo escenario de sandbox para un estado de git que gitsos aún no cubra.
+- Corrige los comandos de recuperación que sean incorrectos o confusos.
 
-## Pruebas
+Consulta [CONTRIBUTING.md](../CONTRIBUTING.md). Las pull requests pequeñas son bienvenidas. Si un comando de recuperación es incorrecto, abre un issue con la salida de `gitsos` y lo que esperabas.
 
-```bash
-python -m unittest discover -s tests
-```
-
-## Evidencia
-
-[docs/EVIDENCE.md](EVIDENCE.md) documenta las verificaciones que se han hecho y las que quedan pendientes.
+Las traducciones del README pueden quedarse desfasadas respecto a este archivo. Si una traducción y este README no coinciden, este README es el que vale.
 
 ## Licencia
 
