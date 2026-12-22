@@ -71,8 +71,11 @@ def in_progress(r: Repo) -> List[Finding]:
             Step("git add -- " + fl, "tell git each file is resolved"),
         ]
 
-    # abort and skip put the files back, also the ones the user has already fixed by hand, and git has no copy of those
-    fixed = "conflicts you already fixed by hand are thrown away; copy those files somewhere else to keep them"
+    # abort and skip put the files back, also the ones the user has already fixed by hand, and git has no copy of those.
+    # A rebase resets every tracked file; the others leave edits alone that are not staged and not part of the conflict.
+    fixed = ("every edit since the rebase stopped is thrown away, also conflicts you" if op == "rebase" else
+             "anything you staged is thrown away, also conflicts you already") + \
+        " fixed by hand; copy those files somewhere else to keep them"
 
     if op == "rebase":
         prog = r.rebase_progress()

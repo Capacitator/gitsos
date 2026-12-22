@@ -107,7 +107,7 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
         out.append("")
     if risky:
         out.append(c("dim", "Before a [%s] or [%s] command, bookmark where you are:" % (HISTORY.split()[0], "can lose")))
-        out.append(c("dim", "  git branch backup-before-sos"))
+        out.append(c("dim", "  git branch backup-before-sos   # keeps your commits, not edits you have not committed"))
     if os.name == "nt":
         out.append(c("dim", "Paste the commands into PowerShell, not cmd.exe: the quoting is different."))
     out.append(c("dim", "gitsos only read your repository. Copy the commands you want; nothing was run."))

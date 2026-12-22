@@ -312,6 +312,24 @@ class ThrowsAwayResolutions(helpers.SandboxCase):
                     self.assertEqual(opt.risk, LOSES)
                     self.assertIn("fixed by hand", opt.steps[-1].note)
 
+    def test_rebase_throws_away_edits_in_other_files_too(self):
+        for key in ("abort", "skip"):
+            with self.subTest(key):
+                repo = self.make("rebase-conflict")
+                sandbox.write(repo, "login.py", "not part of the conflict\n")
+                f = self.get(repo, "rebase")
+                self.run_option(repo, f, key)
+                self.assertNotIn("not part", read(os.path.join(repo, "login.py")))
+                self.assertIn("every edit", next(o for o in f.options if o.key == key).steps[-1].note)
+
+    def test_merge_abort_keeps_unstaged_edits_in_other_files(self):
+        repo = self.make("merge-conflict")
+        sandbox.write(repo, "login.py", "not part of the conflict\n")
+        f = self.get(repo, "merge")
+        self.assertIn("anything you staged", f.options[-1].steps[-1].note)
+        self.run_option(repo, f, "abort")
+        self.assertIn("not part", read(os.path.join(repo, "login.py")))
+
     def test_finishing_is_still_safe(self):
         repo = self.make("merge-conflict")
         self.assertEqual(self.get(repo, "merge").options[0].risk, SAFE)
