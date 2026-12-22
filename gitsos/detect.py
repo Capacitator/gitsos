@@ -71,6 +71,9 @@ def in_progress(r: Repo) -> List[Finding]:
             Step("git add -- " + fl, "tell git each file is resolved"),
         ]
 
+    # abort and skip put the files back, also the ones the user has already fixed by hand, and git has no copy of those
+    fixed = "conflicts you already fixed by hand are thrown away; copy those files somewhere else to keep them"
+
     if op == "rebase":
         prog = r.rebase_progress()
         where = "step %d of %d" % (prog[0], prog[1]) if prog else "in the middle"
@@ -85,10 +88,10 @@ def in_progress(r: Repo) -> List[Finding]:
         cont = [Step("git rebase --continue", "go on to the next commit")]
         opts = [Option("continue", "Resolve the conflict and continue" if files else "Continue the rebase",
                        SAFE, conflict_steps + cont),
-                Option("skip", "Drop just this one commit and carry on", HISTORY,
-                       [Step("git rebase --skip", "this commit's change is left out (it stays in the reflog)")]),
-                Option("abort", "Give up: go back to exactly how things were before the rebase", SAFE,
-                       [Step("git rebase --abort", "your branch returns to where it was when you started")])]
+                Option("skip", "Drop just this one commit and carry on", LOSES,
+                       [Step("git rebase --skip", "this commit's change is left out (it stays in the reflog); " + fixed)]),
+                Option("abort", "Give up: go back to how things were before the rebase", LOSES,
+                       [Step("git rebase --abort", "your branch returns to where it was when you started; " + fixed)])]
         return [Finding("rebase", STUCK, "A rebase is in progress", why, opts)]
 
     if op == "merge":
@@ -102,8 +105,8 @@ def in_progress(r: Repo) -> List[Finding]:
             fin = [Step("git commit", "finishes the merge")]
         return [Finding("merge", STUCK, "A merge is in progress", why, [
             Option("finish", "Resolve the conflicts and finish the merge" if files else "Finish the merge", SAFE, fin),
-            Option("abort", "Give up: undo the merge attempt", SAFE,
-                   [Step("git merge --abort", "back to how things were before `git merge`")]),
+            Option("abort", "Give up: undo the merge attempt", LOSES,
+                   [Step("git merge --abort", "back to how things were before `git merge`; " + fixed)]),
         ])]
 
     if op == "cherry-pick":
@@ -112,22 +115,22 @@ def in_progress(r: Repo) -> List[Finding]:
                             "conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s") if files else "a problem"),
                         [Option("finish", "Resolve and continue", SAFE,
                                 conflict_steps + [Step("git cherry-pick --continue")]),
-                         Option("abort", "Give up", SAFE, [Step("git cherry-pick --abort")])])]
+                         Option("abort", "Give up", LOSES, [Step("git cherry-pick --abort", fixed)])])]
 
     if op == "revert":
         return [Finding("revert", STUCK, "A revert is in progress",
                         "You are undoing a commit with `git revert` and it hit a conflict.",
                         [Option("finish", "Resolve and continue", SAFE,
                                 conflict_steps + [Step("git revert --continue")]),
-                         Option("abort", "Give up", SAFE, [Step("git revert --abort")])])]
+                         Option("abort", "Give up", LOSES, [Step("git revert --abort", fixed)])])]
 
     if op == "am":
         return [Finding("am", STUCK, "A patch (git am) is half applied",
                         "`git am` stopped while applying a patch series.",
                         [Option("finish", "Resolve and continue", SAFE,
                                 conflict_steps + [Step("git am --continue")]),
-                         Option("skip", "Skip this patch", HISTORY, [Step("git am --skip")]),
-                         Option("abort", "Give up", SAFE, [Step("git am --abort")])])]
+                         Option("skip", "Skip this patch", LOSES, [Step("git am --skip", fixed)]),
+                         Option("abort", "Give up", LOSES, [Step("git am --abort", fixed)])])]
 
     if op == "bisect":
         return [Finding("bisect", STUCK, "You are in the middle of a git bisect",

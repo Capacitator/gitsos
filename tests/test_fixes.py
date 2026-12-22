@@ -9,6 +9,7 @@ import unittest
 
 import helpers
 from gitsos import sandbox
+from gitsos.model import LOSES, SAFE
 
 
 def read(path):
@@ -273,6 +274,47 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "merge"), "finish")
         self.assertNotIn("merge", self.ids(repo))
         self.assertEqual(self.g(repo, "show", "HEAD:" + name), "both")
+
+
+class ThrowsAwayResolutions(helpers.SandboxCase):
+    """abort and skip delete conflicts that were fixed by hand, so they must not be called safe."""
+
+    def revert_conflict(self):
+        repo = self.make("clean")
+        sandbox.commit(repo, "app.py", "one\n", "One")
+        sandbox.commit(repo, "app.py", "two\n", "Two")
+        sandbox.git(repo, "revert", "--no-edit", "HEAD~1", check=False)
+        return repo
+
+    def am_conflict(self):
+        repo = self.make("merge-conflict")
+        self.g(repo, "merge", "--abort")
+        self.g(repo, "format-patch", "-q", "-1", "-o", self.dest, "feature")
+        patch = next(n for n in os.listdir(self.dest) if n.endswith(".patch"))
+        sandbox.git(repo, "am", "-3", os.path.join(self.dest, patch), check=False)
+        return repo
+
+    def test_abort_and_skip_are_labelled(self):
+        cases = [("merge", lambda: self.make("merge-conflict"), ["abort"]),
+                 ("rebase", lambda: self.make("rebase-conflict"), ["abort", "skip"]),
+                 ("cherry-pick", lambda: self.make("cherry-pick-conflict"), ["abort"]),
+                 ("revert", self.revert_conflict, ["abort"]),
+                 ("am", self.am_conflict, ["abort", "skip"])]
+        for fid, build, keys in cases:
+            for key in keys:
+                with self.subTest(fid + " " + key):
+                    repo = build()
+                    sandbox.write(repo, "app.py", "fixed by hand\n")
+                    f = self.get(repo, fid)
+                    self.run_option(repo, f, key)
+                    self.assertNotIn("fixed by hand", read(os.path.join(repo, "app.py")))
+                    opt = next(o for o in f.options if o.key == key)
+                    self.assertEqual(opt.risk, LOSES)
+                    self.assertIn("fixed by hand", opt.steps[-1].note)
+
+    def test_finishing_is_still_safe(self):
+        repo = self.make("merge-conflict")
+        self.assertEqual(self.get(repo, "merge").options[0].risk, SAFE)
 
 
 if __name__ == "__main__":

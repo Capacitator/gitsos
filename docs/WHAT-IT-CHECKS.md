@@ -2,7 +2,7 @@
 
 Severity: **STUCK** git is blocked until you act. **CAREFUL** work could be lost. **TIP** worth knowing.
 Every command is labelled `safe`, `rewrites history` (moves a branch; the old position stays in the reflog) or
-`can lose uncommitted work`.
+`can lose uncommitted work`. `--abort` and `--skip` have the last label, because they throw away conflicts you already fixed.
 
 | id | severity | trigger (read from) | options offered |
 |---|---|---|---|
