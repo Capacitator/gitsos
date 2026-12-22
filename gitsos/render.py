@@ -18,12 +18,13 @@ RISK_COLOR = {SAFE: "green", HISTORY: "yellow", LOSES: "red"}
 
 
 def visible(s: str) -> str:
-    """Replace control characters, which file names and commit messages may contain.
+    """Replace control characters, which file names, branch names and commit messages may contain.
 
-    Printed raw, they could move the cursor or start a new line and fake a suggested command.
+    Printed raw, they could move the cursor or start a new line and fake a suggested command. The ones for
+    right-to-left text can make a command look different from what is pasted.
     git usually still matches the file, because "?" is a wildcard; if not, the command just fails.
     """
-    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", "?", s)
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]", "?", s)
 
 
 class Paint:
@@ -75,7 +76,7 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
     out = []
     out.append(c("bold", "gitsos") + c("dim", "  reads your repo and never changes it"))
     for line in summary_lines(r):
-        out.append(c("dim", line))
+        out.append(c("dim", visible(line)))
     out.append("")
     if not any(f.severity in (STUCK, CAREFUL) for f in findings):
         out.append(c("green", "Nothing looks wrong.") + " No half-finished operation, no lost commits, nothing blocking you."
@@ -93,16 +94,17 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
         letters = "ABCDEF"
         for j, o in enumerate(f.options):
             out.append("")
-            out.append("    " + c("bold", "%s) %s" % (letters[j], o.label)) + "  " + c(RISK_COLOR[o.risk], "[%s]" % o.risk))
+            out.append("    " + c("bold", "%s) %s" % (letters[j], visible(o.label))) + "  " + c(RISK_COLOR[o.risk], "[%s]" % o.risk))
             for s in o.steps:
+                note = visible(s.note)
                 if s.cmd:
                     line = "$ " + visible(s.cmd)
-                    out.append("       " + c("cyan", line) + (c("dim", "   # " + s.note) if s.note and len(line) + len(s.note) < width - 14 else ""))
-                    if s.note and len(line) + len(s.note) >= width - 14:
-                        for ln in textwrap.wrap(s.note, width - 11):
+                    out.append("       " + c("cyan", line) + (c("dim", "   # " + note) if note and len(line) + len(note) < width - 14 else ""))
+                    if note and len(line) + len(note) >= width - 14:
+                        for ln in textwrap.wrap(note, width - 11):
                             out.append("         " + c("dim", ln))
                 else:
-                    for k, ln in enumerate(textwrap.wrap(s.note, width - 11)):
+                    for k, ln in enumerate(textwrap.wrap(note, width - 11)):
                         out.append("       " + ("- " if k == 0 else "  ") + ln)
         out.append("")
     if risky:
