@@ -13,7 +13,7 @@ reports that Git is stuck.
 | `head` | Current commit ID, or `null` if there is no commit yet. |
 | `upstream` | Upstream branch name, or `null` if unavailable. |
 | `operation` | In-progress Git operation name, or `null`. |
-| `status` | Object with `staged`, `modified`, `untracked`, and `conflicted` arrays of path strings. |
+| `status` | Object with `staged`, `modified`, `untracked`, and `conflicted` arrays of path strings, relative to the folder gitsos was run in (same as in the commands). |
 | `findings` | Array of finding objects, which can be empty. |
 
 Each finding has an `id` (identifier), `severity` (`stuck`, `careful`, or `tip`),
