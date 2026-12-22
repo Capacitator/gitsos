@@ -197,6 +197,30 @@ class SquashMerged(helpers.SandboxCase):
                 self.squash(repo, change=lambda: self.put(repo, "f.dat", theirs))
                 self.assertIn("lost-commits", self.ids(repo))
 
+    def test_same_edit_in_another_place_is_still_lost(self):
+        # the same lines around it, so without line numbers both diffs look equal
+        block = b"retry:\n  a: 1\n  b: 2\n  c: 3\n  on: false\n  d: 4\n  e: 5\n  f: 6\n"
+        changed = block.replace(b"false", b"true")
+        for what, top in (("other line", b""), ("same line number, main got a header", b"# top\n" * 8)):
+            with self.subTest(what):
+                repo = self.make("clean")
+                self.put(repo, "f.yml", block * 3)
+                self.g(repo, "commit", "-q", "-m", "Add f")
+                self.g(repo, "switch", "-q", "-c", "feature")
+                self.put(repo, "f.yml", block + changed.replace(b"true", b"yes") + block)
+                self.g(repo, "commit", "-q", "-m", "Try yes")
+                self.put(repo, "f.yml", block + changed + block)
+                self.g(repo, "commit", "-q", "-m", "Retry the second")
+                self.g(repo, "switch", "-q", "main")
+                if top:
+                    self.put(repo, "f.yml", top + block * 3)
+                    self.g(repo, "commit", "-q", "-m", "Add a header")
+                self.put(repo, "f.yml", top + changed + block * 2)
+                self.g(repo, "commit", "-q", "-m", "Retry the first")
+                sandbox.commit(repo, "z.py", "z\n", "Something later")
+                self.g(repo, "branch", "-D", "feature")
+                self.assertIn("lost-commits", self.ids(repo))
+
     def test_binary_and_strange_file_names_are_quiet_when_merged(self):
         repo = self.feature(("logo.png", b"\0\1\2"), ("a b\n\x1e;$(x).txt", b"x\n"), ("-n", b"y\n"),
                             ("caf\u00e9.txt", b"caf\xe9\n"))

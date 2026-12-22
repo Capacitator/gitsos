@@ -199,22 +199,36 @@ class Repo:
         return set(out.split())
 
     # -- squash merges ---------------------------------------------------
-    def _patch(self, a: str, b: str) -> Optional[bytes]:
-        """The diff a..b without line numbers, so it is the same after other commits moved the lines."""
-        rc, out = run_raw(self.top, "diff", *DIFF_OPTS, "--submodule=short", "--full-index", "-U3", a, b, "--")
+    def _patch(self, a: str, b: str, context: int = 3):
+        """The diff a..b as (text without line numbers, hunks), or None. A hunk is (file, old start, lines added).
+
+        The text is the same after other commits moved the lines; _shifted() then checks they are the same lines.
+        """
+        rc, out = run_raw(self.top, "diff", *DIFF_OPTS, "--submodule=short", "--full-index", "-U%d" % context, a, b, "--")
         if rc != 0:
             return None
-        lines, index = [], b""
+        lines, hunks, index, name = [], [], b"", b""
         for ln in out.split(b"\n"):
             if ln.startswith(b"index "):
                 index = ln
             elif ln.startswith(b"@@ "):
+                old, new = [[int(n) for n in r[1:].split(b",")] for r in ln.split()[1:3]]
+                hunks.append((name, old[0], (new + [1])[1] - (old + [1])[1]))
                 lines.append(b"@@")
             elif ln.startswith(b"Binary files "):
                 lines += [index, ln]  # no text to compare, so the exact blobs must match
             else:
+                if ln.startswith(b"diff --git "):
+                    name = ln
                 lines.append(ln)
-        return b"\n".join(lines)
+        return b"\n".join(lines), hunks
+
+    def _shifted(self, hunks, a: str, b: str) -> Optional[list]:
+        """Where these hunks of commit `a` start in the later commit `b`, or None."""
+        moves = self._patch(a, b, context=0)
+        if moves is None:
+            return None
+        return [(f, start + sum(d for g, s, d in moves[1] if g == f and s < start)) for f, start, _ in hunks]
 
     def _main_tips(self) -> List[str]:
         """Where a squash merge would land: the current branch, its upstream and the default branches."""
@@ -245,7 +259,10 @@ class Repo:
                 if {n for n in names.split("\n") if n} != files:
                     continue  # cheap test first; diffs are only read for commits that touch the same files
                 want = want or self._patch(fork, tip)
-                if want and want == self._patch(sha + "^", sha):
+                got = self._patch(sha + "^", sha)
+                # equal text can still be an edit to another copy of the same lines, so the place must match too
+                if want and got and want[0] == got[0] and \
+                        [h[:2] for h in got[1]] == self._shifted(want[1], fork, sha + "^"):
                     return sha
         return None
 
