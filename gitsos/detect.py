@@ -32,6 +32,12 @@ def qpath(path: str) -> str:
     return q(path)
 
 
+def batches(files: List[str], size: int = 8) -> List[str]:
+    """File names quoted for a command, `size` at a time. A long list is split over several commands and never
+    cut short: "..." is not something git understands."""
+    return [" ".join(qpath(f) for f in files[i:i + size]) for i in range(0, len(files), size)]
+
+
 def ago(seconds: float) -> str:
     s = max(0, int(seconds))
     for unit, n in (("day", 86400), ("hour", 3600), ("minute", 60)):
@@ -136,6 +142,36 @@ def in_progress(r: Repo) -> List[Finding]:
                         [Option("reset", "Leave bisect and return to your branch", SAFE,
                                 [Step("git bisect reset", "your branch and files come back")])])]
     return []
+
+
+def stash_conflict(r: Repo) -> List[Finding]:
+    if r.operation or not r.status["conflicted"]:
+        return []
+    found = r.conflicting_stash()
+    if not found:
+        return []
+    files, stash = r.conflicted_files(), q("stash@{%d}" % found[0])
+    add = [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
+           for i, b in enumerate(batches(files))]
+    opts = [Option("resolve", "Resolve the conflict and keep both", SAFE, [
+        Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
+                   "keep the version you want and delete those three marker lines")] + add)]
+    if found[1]:
+        opts.append(Option("theirs", "Or take the version from the stash for every conflicted file", LOSES,
+                           [Step("git checkout --theirs -- " + b, "'theirs' is the stash here" if i == 0 else "")
+                            for i, b in enumerate(batches(files))] + add))
+    opts += [
+        Option("undo", "Or undo the pop: your files as they were, the stash stays in the list", LOSES,
+               [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away")]),
+        Option("drop", "Afterwards, when you have checked that nothing is missing: delete the stash", LOSES,
+               [Step("git stash drop " + stash, "it is still there because git keeps a stash that did not apply cleanly")]),
+    ]
+    return [Finding(
+        "stash-conflict", STUCK, "Your stash conflicts with newer changes",
+        "`git stash pop` (or apply) stopped halfway: %d file%s changed both in the stash and on your branch. Nothing is "
+        "lost, the stash is still in the list. In the files, the part after <<<<<<< is what your branch has and the part "
+        "after ======= comes from the stash. You cannot commit until this is resolved."
+        % (len(files), "" if len(files) == 1 else "s"), opts)]
 
 
 def detached_head(r: Repo) -> List[Finding]:
@@ -375,14 +411,17 @@ def diagnose(r: Repo, deep: bool = False, max_age_days: int = 30, include_copies
     found: List[Finding] = []
     found += index_lock(r)
     found += in_progress(r)
+    stash = stash_conflict(r)
+    found += stash
     found += detached_head(r)
     lost = lost_commits(r, max_age_days, include_copies)
     found += lost
-    found += diverged_or_behind(r)
-    found += wrong_branch(r)
-    found += no_upstream(r)
-    found += staged_by_mistake(r)
-    found += last_action(r, bool(lost))
+    if not stash:  # git refuses most of these commands while files are conflicted
+        found += diverged_or_behind(r)
+        found += wrong_branch(r)
+        found += no_upstream(r)
+        found += staged_by_mistake(r)
+        found += last_action(r, bool(lost))
     if deep:
         found += dangling_stashes(r)
     return sorted(found, key=lambda f: ORDER[f.severity])

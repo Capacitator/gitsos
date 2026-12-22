@@ -209,6 +209,16 @@ def dropped_stash(dest):
     return repo
 
 
+def stash_conflict(dest):
+    repo, _ = base(dest)
+    write(repo, "app.py", "def greet():\n    return 'hi from the stash'\n")
+    write(repo, "login.py", "def login(user):\n    return user == 'demo'\n")
+    git(repo, "stash", "push", "-q")
+    commit(repo, "app.py", "def greet():\n    return 'hello from main'\n", "Change greeting on main")
+    git(repo, "stash", "pop", check=False)
+    return repo
+
+
 def bisecting(dest):
     repo, _ = base(dest)
     git(repo, "bisect", "start")
@@ -233,6 +243,7 @@ SCENARIOS = {
     "cherry-pick-conflict": cherry_pick_conflict, "diverged": diverged, "behind": behind,
     "rewritten-after-push": rewritten_after_push,
     "lock-file": lock_file, "amended": amended, "dropped-stash": dropped_stash,
+    "stash-conflict": stash_conflict,
     "bisect": bisecting, "staged-mistake": staged_mistake,
     "squash-merged-pr": squash_merged_pr,
 }
@@ -253,6 +264,7 @@ DESCRIPTIONS = {
     "lock-file": "leftover .git/index.lock blocks every command",
     "amended": "just ran `git commit --amend` and want it back",
     "dropped-stash": "dropped a stash (use --deep to find it)",
+    "stash-conflict": "`git stash pop` stopped on a conflict",
     "bisect": "stuck in the middle of git bisect",
     "staged-mistake": "git added files you did not mean to commit",
     "squash-merged-pr": "a pull request was squash-merged and its branch deleted (nothing is lost)",

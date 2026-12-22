@@ -40,6 +40,7 @@ Both pictures are real output (made by `tools/make_demo.py`), not mock-ups.
 | You are... | gitsos tells you |
 |---|---|
 | in the middle of a **rebase, merge, cherry-pick, revert, am or bisect** | which step, which files conflict, how to finish, skip or abort. In a rebase it warns that *ours* and *theirs* are swapped. |
+| stuck after a **`git stash pop` that conflicted** | that the stash is still there, how to resolve or undo it, and when to drop the stash |
 | holding **commits that no branch points to** (after `reset --hard`, a deleted branch, a switch away from a detached HEAD) | the commit, when you had it, and a one-line command that puts it on a branch |
 | on a **detached HEAD** | whether you have unsaved commits there, and how to keep or leave them |
 | **diverged** from the server (push rejected) | why not to force-push, and the two safe ways out |

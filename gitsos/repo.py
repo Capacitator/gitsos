@@ -180,6 +180,25 @@ class Repo:
         files = [self.from_here(f) for f in out.rstrip("\0").split("\0")] if out else []
         return files or self.status["conflicted"]
 
+    def conflicting_stash(self, limit: int = 20):
+        """(index in `git stash list`, True if every conflicted file still exists in the stash) of the stash that the
+        conflicts come from, or None.
+
+        git leaves no note that a `stash pop` stopped. But each conflict keeps the original and the incoming version
+        of the file, and after a pop those are exactly the old and new version in the stash.
+        """
+        rc, out, _ = run(self.top, "status", "--porcelain=v2", "-z", "--untracked-files=no")
+        rows = [e.split(" ", 10) for e in out.split("\0") if e.startswith("u ")] if rc == 0 else []
+        if not rows:
+            return None
+        want = {(row[7], row[9]) for row in rows}  # not the path: the file may have been renamed since
+        for i, sha in enumerate((self.g("stash", "list", "--format=%H") or "").split()[:limit]):
+            rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--raw", "--no-abbrev", "-z", sha + "^1", sha, "--")
+            have = {tuple(e.split(" ")[2:4]) for e in out.split("\0") if e.startswith(":")} if rc == 0 else set()
+            if want <= have:
+                return i, all(new.strip("0") for _, new in want)
+        return None
+
     # -- operations in progress -----------------------------------------
     def exists(self, name: str) -> bool:
         return os.path.exists(self.path_in_gitdir(name))
