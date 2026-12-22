@@ -324,7 +324,42 @@ class Diagnosis(helpers.SandboxCase):
         sandbox.write(repo, "login.py", "newer\n")
         self.g(repo, "stash", "push", "-q")
         sandbox.git(repo, "stash", "apply", "stash@{1}", check=False)
-        self.assertEqual(self.get(repo, "stash-conflict").options[-1].steps[0].cmd, "git stash drop 'stash@{1}'")
+        self.assertEqual(self.get(repo, "stash-conflict").options[-1].steps[-1].cmd, "git stash drop 'stash@{1}'")
+
+    def test_stash_conflict_does_not_guess_between_two_stashes(self):
+        # both stashes change app.py the same way, but only the newer one has the work in login.py
+        repo = self.make("clean")
+        sandbox.write(repo, "app.py", "idea\n")
+        self.g(repo, "stash", "push", "-q")
+        self.g(repo, "stash", "apply")
+        sandbox.write(repo, "login.py", "more work\n")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.commit(repo, "app.py", "main\n", "Change")
+        sandbox.git(repo, "stash", "pop", "stash@{1}", check=False)
+        drop = self.get(repo, "stash-conflict").options[-1]
+        self.assertEqual([s.cmd for s in drop.steps], [None])
+        self.assertIn("more than one stash", drop.steps[0].note)
+
+    def test_stash_conflict_warns_about_untracked_files(self):
+        repo = self.make("clean")
+        sandbox.write(repo, "app.py", "idea\n")
+        sandbox.write(repo, "new.txt", "only in the stash\n")
+        self.g(repo, "stash", "push", "-q", "-u")
+        sandbox.write(repo, "new.txt", "in the way\n")
+        sandbox.commit(repo, "app.py", "main\n", "Change")
+        sandbox.git(repo, "stash", "pop", check=False)
+        self.assertIn("untracked", self.get(repo, "stash-conflict").options[-1].steps[0].note)
+
+    @unittest.skipIf(os.name == "nt", "Windows does not allow this file name")
+    def test_stash_conflict_with_a_control_character_in_the_name(self):
+        # printed as "a?b", which also matches aXb, so `git checkout --theirs` would throw away edits in there
+        repo = self.make("clean")
+        sandbox.commit(repo, "a\x01b", "old\n", "Add")
+        sandbox.write(repo, "a\x01b", "stash\n")
+        self.g(repo, "stash", "push", "-q")
+        sandbox.commit(repo, "a\x01b", "main\n", "Change")
+        sandbox.git(repo, "stash", "pop", check=False)
+        self.assertEqual([o.key for o in self.get(repo, "stash-conflict").options], ["resolve", "undo", "drop"])
 
     def test_stash_conflict_with_a_file_the_stash_deleted(self):
         repo = self.make("clean")

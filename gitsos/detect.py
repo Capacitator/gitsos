@@ -150,21 +150,34 @@ def stash_conflict(r: Repo) -> List[Finding]:
     found = r.conflicting_stash()
     if not found:
         return []
-    files, stash = r.conflicted_files(), q("stash@{%d}" % found[0])
+    files = r.conflicted_files()
     add = [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
            for i, b in enumerate(batches(files))]
     opts = [Option("resolve", "Resolve the conflict and keep both", SAFE, [
         Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
                    "keep the version you want and delete those three marker lines")] + add)]
-    if found[1]:
+    # A control character is printed as "?", which git reads as a wildcard: this command could then overwrite another file.
+    if found["all_exist"] and not any(ord(c) < 32 or ord(c) == 127 for f in files for c in f):
         opts.append(Option("theirs", "Or take the version from the stash for every conflicted file", LOSES,
-                           [Step("git checkout --theirs -- " + b, "'theirs' is the stash here" if i == 0 else "")
+                           [Step("git checkout --theirs -- " + b, "'theirs' is the stash here; conflicts you already "
+                                 "fixed are thrown away" if i == 0 else "")
                             for i, b in enumerate(batches(files))] + add))
+    if found["index"] is None:
+        # naming one would be a guess, and dropping the wrong stash loses the work in it
+        drop = [Step(None, "more than one stash has this change: compare them with `git stash list` and "
+                           "`git stash show -p` before you run `git stash drop` on one")]
+    else:
+        stash = "stash@{%d}" % found["index"]
+        drop = [Step(None, "check with `git stash list` that %s is still the same stash: the numbers move when you "
+                           "stash something else" % stash),
+                Step("git stash drop " + q(stash), "it is still there because git keeps a stash that did not apply cleanly")]
+    if found["untracked"]:
+        drop.insert(0, Step(None, "this stash also holds untracked files, and git does not put one back when a file with "
+                                  "that name exists: check that you have them all"))
     opts += [
         Option("undo", "Or undo the pop: your files as they were, the stash stays in the list", LOSES,
                [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away")]),
-        Option("drop", "Afterwards, when you have checked that nothing is missing: delete the stash", LOSES,
-               [Step("git stash drop " + stash, "it is still there because git keeps a stash that did not apply cleanly")]),
+        Option("drop", "Afterwards, when you have checked that nothing is missing: delete the stash", LOSES, drop),
     ]
     return [Finding(
         "stash-conflict", STUCK, "Your stash conflicts with newer changes",

@@ -181,8 +181,8 @@ class Repo:
         return files or self.status["conflicted"]
 
     def conflicting_stash(self, limit: int = 20):
-        """(index in `git stash list`, True if every conflicted file still exists in the stash) of the stash that the
-        conflicts come from, or None.
+        """The stash that the conflicts come from, or None. A dict: index (in `git stash list`, None if several stashes
+        fit), all_exist (every conflicted file still exists in the stash), untracked (it also holds untracked files).
 
         git leaves no note that a `stash pop` stopped. But each conflict keeps the original and the incoming version
         of the file, and after a pop those are exactly the old and new version in the stash.
@@ -192,12 +192,16 @@ class Repo:
         if not rows:
             return None
         want = {(row[7], row[9]) for row in rows}  # not the path: the file may have been renamed since
+        found = []
         for i, sha in enumerate((self.g("stash", "list", "--format=%H") or "").split()[:limit]):
             rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--raw", "--no-abbrev", "-z", sha + "^1", sha, "--")
             have = {tuple(e.split(" ")[2:4]) for e in out.split("\0") if e.startswith(":")} if rc == 0 else set()
             if want <= have:
-                return i, all(new.strip("0") for _, new in want)
-        return None
+                found.append((i, sha))
+        if not found:
+            return None
+        return {"index": found[0][0] if len(found) == 1 else None, "all_exist": all(new.strip("0") for _, new in want),
+                "untracked": any(self.ok("rev-parse", "-q", "--verify", sha + "^3") for _, sha in found)}
 
     # -- operations in progress -----------------------------------------
     def exists(self, name: str) -> bool:
