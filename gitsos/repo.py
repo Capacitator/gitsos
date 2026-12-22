@@ -194,7 +194,15 @@ class Repo:
         return self.ok("merge-base", "--is-ancestor", a, b)
 
     def short(self, sha: str) -> str:
-        return sha[:7]
+        """Shortest id (7+ characters) that git reads back as this commit.
+
+        7 characters are not always enough in a big repository, and a tag or branch can be
+        NAMED like a short id: git then silently picks the tag, not the commit.
+        """
+        for n in (7, 10, 16):
+            if self.g("rev-parse", "-q", "--verify", sha[:n] + "^{commit}") == sha:
+                return sha[:n]
+        return sha
 
     def subject(self, sha: str) -> str:
         return self.g("log", "-1", "--format=%s", sha) or ""
