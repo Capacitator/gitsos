@@ -91,6 +91,45 @@ class Repo:
         return int(a), int(b)
 
     @property
+    def upstream_push(self):
+        """(remote, branch on that remote) of the upstream, or None, e.g. when the upstream is a local branch."""
+        out = self.g("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)",
+                     "refs/heads/%s" % self.branch) or ""
+        remote, _, ref = out.partition("\0")
+        if remote in ("", ".") or not ref.startswith("refs/heads/"):
+            return None
+        return remote, ref[len("refs/heads/"):]
+
+    def rewritten_after_push(self) -> Optional[str]:
+        """The server's commit, when everything that only the server has is an old version of your work, or None.
+
+        The server's newest commit must have been checked out here, and each commit that only the server has needs
+        its own replacement on your branch: made by the same person, after that checkout, with the same author and
+        author date, and with the same subject or the same change. A teammate who amends your commit keeps the
+        author, date and subject, so the committer and the time are what tell the two apart.
+        """
+        up = self.g("rev-parse", "-q", "--verify", "@{u}")
+        seen = [e.ts for e in self.reflog if e.sha == up]
+        if not up or not seen:
+            return None
+        sides = []
+        for side in ("--right-only", "--left-only"):
+            # %m is "=" for a commit whose change is also on the other side
+            rc, out, _ = run(self.cwd, "log", "--no-show-signature", side, "--cherry-mark",
+                             "--format=%an%x1f%ae%x1f%at%x1f%ce%x1f%ct%x1f%m%x1f%s", "HEAD...@{u}")
+            if rc != 0:
+                return None
+            sides.append([ln.split("\x1f", 6) for ln in out.split("\n") if ln])
+        old, mine = sides
+        for o in old:
+            new = next((m for m in mine if m[:4] == o[:4] and int(m[4]) >= seen[-1]
+                        and (m[6] == o[6] or m[5] == o[5] == "=")), None)
+            if new is None:
+                return None
+            mine.remove(new)
+        return up
+
+    @property
     def remotes(self) -> List[str]:
         return (self.g("remote") or "").split()
 

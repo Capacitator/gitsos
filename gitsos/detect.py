@@ -210,6 +210,27 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
         return []
     ahead, behind = ab
     up = r.upstream
+    dest = r.upstream_push
+    old = r.rewritten_after_push() if ahead and behind and dest else None
+    if old:
+        # Name everything: a bare --force-with-lease trusts the last fetch, which editors do in the background,
+        # and with push.default=matching it also pushes other branches.
+        remote, name = dest
+        lease = "%s:%s" % (name, r.g("rev-parse", "--short", old))
+        ref = r.branch if r.branch == name else "%s:%s" % (r.branch, name)
+        return [Finding(
+            "rewritten-after-push", CAREFUL, "You changed commits that were already pushed to %s" % up,
+            "An amend or a rebase makes new commits, so the server still has the old version of your work (%d commit%s) "
+            "and `git push` is rejected as 'non-fast-forward'. `git pull` would bring the old version back next to the "
+            "new one." % (behind, "" if behind == 1 else "s"),
+            [Option("force", "Replace the old version on the server with yours", HISTORY,
+                    [Step(None, "only do this if nobody else works on this branch: their copy will no longer match"),
+                     Step("git push %s %s %s" % (q("--force-with-lease=" + lease), q(remote), q(ref)),
+                          "stops if the server has anything newer than %s; plain `--force` would delete it"
+                          % lease.split(":")[1])]),
+             Option("server", "Or drop your new version and go back to what the server has", LOSES,
+                    [Step("git reset --hard " + q(up), "throws away uncommitted edits; commit or `git stash` first")])],
+        )]
     if ahead and behind:
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,

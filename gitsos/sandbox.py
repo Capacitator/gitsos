@@ -178,6 +178,16 @@ def amended(dest):
     return repo
 
 
+def rewritten_after_push(dest):
+    repo, _ = base(dest)
+    git(repo, "switch", "-q", "-c", "feature")
+    commit(repo, "search.py", "def search(q):\n    return []\n", "Add search")
+    git(repo, "push", "-q", "-u", "origin", "feature")
+    write(repo, "search.py", "def search(q):\n    return [q]\n")
+    git(repo, "commit", "-q", "-a", "--amend", "--no-edit")
+    return repo
+
+
 def dropped_stash(dest):
     repo, _ = base(dest)
     write(repo, "app.py", "def greet():\n    return 'half-finished idea'\n")
@@ -207,6 +217,7 @@ SCENARIOS = {
     "deleted-branch": deleted_branch, "detached-work": detached_work,
     "merge-conflict": merge_conflict, "rebase-conflict": rebase_conflict,
     "cherry-pick-conflict": cherry_pick_conflict, "diverged": diverged, "behind": behind,
+    "rewritten-after-push": rewritten_after_push,
     "lock-file": lock_file, "amended": amended, "dropped-stash": dropped_stash,
     "bisect": bisecting, "staged-mistake": staged_mistake,
     "squash-merged": squash_merged,
@@ -223,6 +234,7 @@ DESCRIPTIONS = {
     "cherry-pick-conflict": "a cherry-pick stopped on a conflict",
     "diverged": "you and the server both have new commits (push rejected)",
     "behind": "the server has commits you do not have yet",
+    "rewritten-after-push": "amended a commit that was already pushed (push rejected)",
     "lock-file": "leftover .git/index.lock blocks every command",
     "amended": "just ran `git commit --amend` and want it back",
     "dropped-stash": "dropped a stash (use --deep to find it)",
