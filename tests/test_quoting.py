@@ -69,5 +69,49 @@ class ControlCharacters(helpers.SandboxCase):
         self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
 
 
+@unittest.skipIf(os.name == "nt", "Windows does not allow these file names")
+class PathspecCharacters(helpers.SandboxCase):
+    """git expands * ? [ and a leading ":" by itself, after the shell is done with the quotes."""
+
+    def conflict_on(self, name):
+        repo = self.make("clean")
+        sandbox.commit(repo, name, "v = 0\n", "Add file")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, name, "v = 'feature'\n", "Feature")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, name, "v = 'main'\n", "Main")
+        sandbox.git(repo, "merge", "feature", check=False)
+        return repo
+
+    def test_file_called_star_does_not_stage_everything(self):
+        for name in ("*", ":!app.py", "[a-z]*"):
+            with self.subTest(name):
+                repo = self.conflict_on(name)
+                sandbox.write(repo, name, "v = 'both'\n")
+                sandbox.write(repo, ".env", "TOKEN=secret\n")           # untracked
+                sandbox.write(repo, "app.py", "edited, not part of the merge\n")
+                f = self.get(repo, "merge")
+                self.run_option(repo, f, "finish")
+                self.assertEqual(self.g(repo, "status", "--porcelain"), "M app.py\n?? .env")
+                self.assertNotIn("merge", self.ids(repo))
+
+    def test_unstage_file_called_star_leaves_the_rest_staged(self):
+        repo = self.make("clean")
+        sandbox.write(repo, "*", "x")
+        sandbox.write(repo, "wanted.txt", "x")
+        self.g(repo, "add", "--", ":(literal)*", "wanted.txt")
+        f = self.get(repo, "staged")
+        cmd = f.options[0].steps[0].cmd
+        self.assertIn("':(literal)*'", cmd)
+        self.g(repo, "restore", "--staged", "--", ":(literal)*")
+        self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "wanted.txt")
+
+    def test_ordinary_names_are_left_alone(self):
+        repo = self.make("clean")
+        sandbox.write(repo, "my notes.txt", "x")
+        self.g(repo, "add", "--", "my notes.txt")
+        self.assertEqual(self.get(repo, "staged").options[0].steps[0].cmd, "git restore --staged -- 'my notes.txt'")
+
+
 if __name__ == "__main__":
     unittest.main()
