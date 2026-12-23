@@ -4,7 +4,7 @@
 
 **¿Atascado con git? Ejecuta `gitsos`. Lee tu repositorio, te dice en lenguaje claro qué pasó y te da los comandos exactos para salir de ahí. Solo lectura: nunca modifica tu repositorio.**
 
-![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
+![gitsos encontrando commits que pensabas que habías perdido](../docs/demo-lost-commits.svg)
 
 Git rara vez pierde tu trabajo. Simplemente no te dice dónde está. `gitsos` lo encuentra y te dice cómo recuperarlo.
 
@@ -20,61 +20,74 @@ python3 -m gitsos --sandbox lost-commits
 
 Esto crea un repositorio de juguete temporal con commits «perdidos» y ejecuta gitsos sobre él. Tu repositorio real no se toca.
 
-## Úsalo en tu repositorio
+Otras situaciones para probar: `--sandbox rebase-conflict`, `merge-conflict`, `detached-head`, `unpushed`, `big-file`, `dirty-tree`, `wrong-branch`, `stash-mess`, `diverged`, `clean`.
+
+## Instálalo
 
 ```bash
-cd /path/to/your/repo
+pipx install git+https://github.com/Capacitator/gitsos
+```
+
+O ejecútalo directamente desde un clon, sin instalar nada:
+
+```bash
+git clone https://github.com/Capacitator/gitsos && cd gitsos
 python3 -m gitsos
 ```
 
-Si lo has clonado en otro sitio, ejecuta `PYTHONPATH=/path/to/gitsos python3 -m gitsos`.
-
-O instálalo con pipx:
+## Úsalo en tu repositorio
 
 ```bash
-pipx install git+https://github.com/Capacitator/gitsos.git
+cd path/to/your/repo
 gitsos
 ```
 
-## Demostración
+(Ejecuta `gitsos` *dentro* del repositorio con el que tienes problemas, o pásale una ruta: `gitsos path/to/repo`.)
 
-![gitsos diagnosticando un rebase a medias](demo-rebase.svg)
+## Qué hace
 
-## ¿Qué escribiste? ¿Qué pasó? ¿Cuál es la solución?
+- Lee el estado de tu repositorio usando comandos de git de solo lectura.
+- Reconoce en qué lío estás, si es que estás en alguno.
+- Explica qué pasó en lenguaje claro, sin jerga.
+- Te da los comandos exactos que lo arreglan, en orden, y te avisa antes de cualquier comando que descarte trabajo.
+- **Nunca ejecuta ningún comando que modifique tu repositorio.** Tú decides qué ejecutar.
 
-| Lo que escribiste | Lo que pasó | La solución |
-|---|---|---|
-| `git reset --hard HEAD~3` | Los 3 commits no están en ninguna rama, pero siguen en el reflog | gitsos te da el comando `git branch` exacto para recuperarlos |
-| `git checkout <commit>` | Estás en estado de HEAD desacoplado (detached HEAD); los commits nuevos aquí pueden perderse | gitsos te dice cómo volver a una rama sin perder trabajo |
-| `git rebase main` (con conflictos) | Rebase a medias, esperando a que resuelvas los conflictos | gitsos te dice qué archivos están en conflicto y cómo continuar o abortar |
-| `git pull` (rama divergida) | Tu rama y el remoto han divergido | gitsos te dice si debes hacer merge o rebase y el comando exacto |
-| `git stash` (olvidado) | El trabajo está guardado en un stash y puede que lo hayas olvidado | gitsos enumera tus stashes y cómo recuperarlos |
+## ¿En qué situaciones ayuda?
 
-Lista completa: [WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md). ¿Quieres el ejemplo completo con todos los detalles? Lee [EVIDENCE.md](EVIDENCE.md).
+- «Mis commits han desaparecido» (HEAD detached, reset, rebase, rama borrada): encuentra los commits que no están en ninguna rama y te dice cómo recuperarlos.
+- «Estoy en mitad de un rebase/merge/cherry-pick y no sé qué hacer».
+- «He hecho commit en la rama equivocada».
+- «Git ha rechazado mi push» (tu rama y el remoto han divergido).
+- «Tengo commits que no he subido y no estoy seguro de si es seguro hacer push».
+- «No puedo hacer push porque un archivo es demasiado grande».
+- «Tengo cambios sin guardar y miedo de perderlos».
+- «Tengo un montón de stashes y ya no sé qué hay dentro».
+- «git está enfadado conmigo y no sé por qué»: ejecútalo y te lo dirá.
 
-## ¿Por qué no preguntarle a una IA?
+La lista completa de situaciones, incluidos los casos en los que gitsos se queda callado a propósito, está en [docs/WHAT-IT-CHECKS.md](../docs/WHAT-IT-CHECKS.md).
 
-Las respuestas genéricas sobre git no pueden ver tu repositorio. gitsos lee tu HEAD, tus ramas, tu reflog y el estado de tu árbol de trabajo reales, y luego te da comandos que coinciden con tu situación. No adivina.
+![gitsos guiándote para salir de un rebase con conflictos](../docs/demo-rebase.svg)
 
-## Límites
+## ¿Por qué no preguntarle a un chatbot?
 
-- Solo lectura. Nunca ejecuta comandos que modifiquen tu repositorio.
-- No es una herramienta de reparación. Te dice qué ejecutar; tú decides.
-- Salida en inglés. Hay traducciones del README en curso (consulta el issue n.º 5).
-- Requiere Python 3.9 o superior y git en el PATH.
-- No detecta todos los estados posibles de git. Consulta [WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md) para ver la lista completa.
+Puedes hacerlo, y a menudo ayuda. Pero un chatbot no puede ver tu repositorio: le pegas un mensaje de error, adivina tu situación y te devuelve comandos que *quizá* encajen. Si adivina mal, el arreglo puede descartar el trabajo que estabas intentando salvar.
 
-## Contribuir
+`gitsos` lee tu repositorio real: la operación en curso, los commits que no están en ninguna rama, las marcas de tiempo de los reflogs, los stashes y la divergencia con el remoto. El consejo se basa en lo que realmente hay ahí, y es determinista: el mismo estado del repositorio produce siempre el mismo consejo. Sin red, sin cuenta, sin telemetría. Y cuando no reconoce tu situación, lo dice en lugar de inventarse un arreglo.
 
-- Empieza por la [lista de issues para empezar](GOOD-FIRST-ISSUES.md).
-- Añade una [traducción del README](https://github.com/Capacitator/gitsos/issues/5) (hindi, chino tradicional, español, portugués). Mantén los bloques de código en inglés y los comandos sin cambios.
-- Añade un nuevo escenario de sandbox para un estado de git que gitsos aún no cubra.
-- Corrige los comandos de recuperación que sean incorrectos o confusos.
+## Medido en repositorios reales
 
-Consulta [CONTRIBUTING.md](../CONTRIBUTING.md). Las pull requests pequeñas son bienvenidas. Si un comando de recuperación es incorrecto, abre un issue con la salida de `gitsos` y lo que esperabas.
+Lo ejecutamos en 1.000 repositorios públicos con actividad reciente. En 971 no encontró nada que requiriera acción; los 29 casos restantes se examinan en [docs/EVIDENCE.md](../docs/EVIDENCE.md). El objetivo es que, si gitsos dice algo, merezca la pena leerlo.
 
-Las traducciones del README pueden quedarse desfasadas respecto a este archivo. Si una traducción y este README no coinciden, este README es el que vale.
+## ¿Esto ya existe?
 
-## Licencia
+Hay herramientas que explican mensajes de error de git y herramientas que hacen git más amable. No encontramos ninguna que lea el estado real de tu repositorio y te diga en qué lío concreto estás y cómo salir de él, sin tocar nada. Si conoces una, abre una issue: nos gustaría enlazarla.
 
-MIT.
+## Desarrollo
+
+```bash
+python3 -m pytest
+```
+
+Las contribuciones son bienvenidas; consulta [CONTRIBUTING.md](../CONTRIBUTING.md) y las [tareas ideales para empezar](../docs/GOOD-FIRST-ISSUES.md).
+
+Licencia MIT.
