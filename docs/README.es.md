@@ -1,93 +1,108 @@
 # gitsos
 
-[English](../README.md) · **Español**
+**¿Atascado con git? Ejecuta `gitsos`. Lee tu repositorio, dice qué pasó en lenguaje claro y te da los comandos.**
 
-**¿Atascado con git? Ejecuta `gitsos`. Lee tu repositorio, te dice en lenguaje claro qué pasó y te da los comandos exactos para salir de ahí. Solo lectura: nunca modifica tu repositorio.**
+![gitsos después de un mal git reset --hard](demo-lost-commits.svg)
 
-![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
-
-Git rara vez pierde tu trabajo. Simplemente no te dice dónde está. `gitsos` lo encuentra y te dice cómo recuperarlo.
-
-## Pruébalo de forma segura (sin tocar tu repositorio)
-
-Necesitas [git](https://git-scm.com/) y Python 3.9 o superior. Comprueba tu versión con `python3 --version`.
+Ejecutaste `git reset --hard`, borraste una rama o acabaste en mitad de un rebase, y ahora estás
+buscando en Stack Overflow el conjuro adecuado. Las respuestas habituales dicen «si A haz X, pero si B haz Y» y
+te dejan averiguar en cuál de los dos casos estás. `gitsos` mira el repositorio y lo averigua por ti.
 
 ```bash
-git clone https://github.com/Capacitator/gitsos.git
-cd gitsos
-python3 -m gitsos --sandbox lost-commits
+pipx install git+https://github.com/Capacitator/gitsos    # o: pip install ..., o simplemente clona y ejecuta
+cd my-broken-repo
+gitsos                                                     # también funciona como: git sos
 ```
 
-Esto crea un repositorio de juguete temporal con commits «perdidos» y ejecuta gitsos sobre él. Tu repositorio real no se toca.
+- **En Windows**, pega los comandos sugeridos en PowerShell. En macOS y Linux, usa un shell POSIX.
+- **Solo lectura.** Nunca cambia tu repositorio, ni siquiera el índice. Imprime comandos; tú decides qué ejecutar.
+  Una prueba comprueba que ningún archivo de `.git` cambia, y el código solo puede llamar a una lista blanca de comandos de git de solo lectura.
+- **Python 3.9+ puro, sin dependencias, sin red, sin IA, sin cuenta.** Funciona sin conexión.
+- **Cada sugerencia lleva una etiqueta**: `[safe]`, `[rewrites history]` o `[can lose uncommitted work]`.
+- **Cada comando sugerido está probado.** La suite de pruebas construye 15 repositorios rotos, pega los comandos sugeridos
+  exactamente como se imprimen y comprueba con git puro que el problema desapareció y no se perdió nada.
 
-Otras situaciones para probar: `--sandbox rebase-conflict`, `merge-conflict`, `detached-head`, `unpushed`, `big-file`, `dirty-tree`, `wrong-branch`, `stash-mess`, `diverged`, `clean`.
-
-## Instálalo
+## Pruébalo sin arriesgar nada
 
 ```bash
-pipx install git+https://github.com/Capacitator/gitsos
+gitsos --sandbox list          # cada repositorio roto, y algunos sanos
+gitsos --sandbox rebase-conflict
 ```
 
-O ejecútalo directamente desde un clon, sin instalar nada:
+Eso crea un repositorio desechable en una carpeta temporal en el estado que pediste y ejecuta gitsos sobre él.
 
-```bash
-git clone https://github.com/Capacitator/gitsos && cd gitsos
-python3 -m gitsos
-```
+![gitsos en mitad de un rebase](demo-rebase.svg)
 
-## Úsalo en tu repositorio
+Ambas imágenes son salida real (hechas con `tools/make_demo.py`), no maquetas.
 
-```bash
-cd path/to/your/repo
-gitsos
-```
+## Qué reconoce
 
-(Ejecuta `gitsos` *dentro* del repositorio con el que tienes problemas, o pásale una ruta: `gitsos path/to/repo`.)
+| Estás... | gitsos te dice |
+|---|---|
+| en mitad de un **rebase, merge, cherry-pick, revert, am o bisect** | en qué paso, qué archivos están en conflicto, cómo terminar, saltar o abortar. En un rebase avisa de que *ours* y *theirs* están intercambiados. |
+| atascado después de un **`git stash pop` con conflictos** | que el stash sigue ahí, cómo resolverlo o deshacerlo, y cuándo eliminar el stash |
+| con **commits a los que ninguna rama apunta** (tras `reset --hard`, una rama borrada, salir de un HEAD detached) | el commit, cuándo lo tuviste y un comando de una línea que lo pone en una rama |
+| en un **HEAD detached** | si tienes commits sin guardar ahí y cómo conservarlos o dejarlos |
+| **divergido** del servidor (push rechazado) | por qué no hacer force-push y las dos salidas seguras |
+| **por detrás** del servidor | el único comando que no puede hacer daño |
+| hiciste **commits en `main`** que pertenecen a una rama de funcionalidad | cómo moverlos y restaurar `main`, conservando los cambios sin commit |
+| bloqueado por un **`.git/index.lock`** obsoleto | qué es y cuándo es seguro borrarlo |
+| **acabas de ejecutar** commit, amend, merge, pull, rebase o switch | cómo deshacer exactamente eso |
+| archivos en staging por error / rama nunca subida | consejos de una línea |
+| (`--deep`) eliminaste un **stash** | el commit que aplicar para recuperarlo |
 
-## Qué hace
-
-- Lee el estado de tu repositorio usando comandos de git de solo lectura.
-- Reconoce en qué lío estás, si es que estás en alguno.
-- Explica qué pasó en lenguaje claro, sin jerga.
-- Te da los comandos exactos que lo arreglan, en orden, y te avisa antes de cualquier comando que descarte trabajo.
-- **Nunca ejecuta ningún comando que modifique tu repositorio.** Tú decides qué ejecutar.
-
-## ¿En qué situaciones ayuda?
-
-- «Mis commits han desaparecido» (HEAD detached, reset, rebase, rama borrada): encuentra los commits que no están en ninguna rama y te dice cómo recuperarlos.
-- «Estoy en mitad de un rebase/merge/cherry-pick y no sé qué hacer».
-- «He hecho commit en la rama equivocada».
-- «Git ha rechazado mi push» (tu rama y el remoto han divergido).
-- «Tengo commits que no he subido y no estoy seguro de si es seguro hacer push».
-- «No puedo hacer push porque un archivo es demasiado grande».
-- «Tengo cambios sin guardar y miedo de perderlos».
-- «Tengo un montón de stashes y ya no sé qué hay dentro».
-- «git está enfadado conmigo y no sé por qué»: ejecútalo y te lo dirá.
-
-La lista completa de situaciones, incluidos los casos en los que gitsos se queda callado a propósito, está en [docs/WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md).
-
-![gitsos guiándote para salir de un rebase con conflictos](demo-rebase.svg)
-
-## ¿Por qué no preguntarle a un chatbot?
-
-Puedes hacerlo, y a menudo ayuda. Pero un chatbot no puede ver tu repositorio: le pegas un mensaje de error, adivina tu situación y te devuelve comandos que *quizá* encajen. Si adivina mal, el arreglo puede descartar el trabajo que estabas intentando salvar.
-
-`gitsos` lee tu repositorio real: la operación en curso, los commits que no están en ninguna rama, las marcas de tiempo de los reflogs, los stashes y la divergencia con el remoto. El consejo se basa en lo que realmente hay ahí, y es determinista: el mismo estado del repositorio produce siempre el mismo consejo. Sin red, sin cuenta, sin telemetría. Y cuando no reconoce tu situación, lo dice en lugar de inventarse un arreglo.
-
-## Medido en repositorios reales
-
-Lo ejecutamos en 1.000 repositorios públicos con actividad reciente. En 971 no encontró nada que requiriera acción; los 29 casos restantes se examinan en [docs/EVIDENCE.md](EVIDENCE.md). El objetivo es que, si gitsos dice algo, merezca la pena leerlo.
+Detalles y las reglas detrás de cada uno: [WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md).
 
 ## ¿Esto ya existe?
 
-Hay herramientas que explican mensajes de error de git y herramientas que hacen git más amable. No encontramos ninguna que lea el estado real de tu repositorio y te diga en qué lío concreto estás y cómo salir de él, sin tocar nada. Si conoces una, abre una issue: nos gustaría enlazarla.
+En parte, y son buenas herramientas: [ugit](https://github.com/Bhupesh-V/ugit) (Bash + fzf, 1.5k estrellas) deshace
+tu *último comando de git*, [gitjk](https://github.com/mapmeld/gitjk) hace algo parecido y
+[Oh Shit, Git!?!](https://ohshitgit.com) es la mejor hoja de trucos. gitsos se diferencia en una cosa: parte del
+**estado del repositorio** en lugar de tu último comando. Eso es lo que necesitas cuando estás en un
+conflicto, un HEAD detached o una rama divergida, donde el «último comando» no es el problema. El rastro de evidencia
+(visitas en Stack Overflow, hilos en HN, recuentos de estrellas de los vecinos y debilidades) está en [EVIDENCE.md](EVIDENCE.md).
 
-## Desarrollo
+## Medido en repositorios reales
 
-```bash
-python3 -m pytest
+Ejecutado en 182 repositorios de git del portátil de un desarrollador (clones, trabajo en curso, carpetas de pruebas), 21 Dec 2026:
+
+| Resultado | Repos |
+|---|---:|
+| `STUCK` (operación a medias, archivo de bloqueo) | 0 |
+| `CAREFUL` (commits sin referencia) | 1 |
+| `TIP` | 62 (32 «acabas de hacer un commit, deshazlo con...», 30 «esta rama aún no se ha subido») |
+| tiempo por repo | mediana 0.45 s, el más lento 2.4 s |
+
+El único resultado `CAREFUL` fue un commit real en una rama borrada (probablemente tras un squash merge). Esa es la
+principal clase conocida de falsa alarma: gitsos ahora oculta las ramas cuyo cambio completo ya está en `main`, pero un squash que
+se editó por el camino puede seguir pareciendo trabajo perdido. Consejos como «acabas de hacer un commit, así lo deshaces»
+se muestran intencionadamente para cualquier commit de las últimas 24 horas que no se haya subido.
+
+## Límites (léelos)
+
+- No puede recuperar lo que git ya no tiene: cambios sin commit destruidos por `git checkout .` o
+  `git reset --hard`, o commits más antiguos que la caducidad del reflog de git (30 días para commits inalcanzables por defecto).
+- Las heurísticas pueden equivocarse. Oculta los commits inalcanzables que parecen la copia antigua de un commit
+  enmendado o con rebase (mismo asunto o mismo padre). Usa `--include-copies` para verlos.
+- Mira un repositorio y su reflog de HEAD. Los submódulos, los worktrees con disposiciones inusuales y los
+  monorepos muy grandes aún no están probados.
+- Solo en inglés por ahora. Necesita git 2.23+ (`git switch`).
+
+## Uso
+
+```text
+gitsos [path]            diagnostica el repositorio que contiene path (por defecto: aquí)
+  --deep                 también busca stashes eliminados (ejecuta git fsck; más lento en repos grandes)
+  --days N               hasta dónde mirar commits perdidos (por defecto 30)
+  --include-copies       también muestra copias antiguas dejadas por amend/rebase
+  --json                 resultados legibles por máquina (campos: docs/JSON.md)
+  --color auto|always|never
+  --sandbox NAME|list    construye un repositorio roto desechable para practicar
 ```
 
-Las contribuciones son bienvenidas; consulta [CONTRIBUTING.md](../CONTRIBUTING.md) y las [tareas ideales para empezar](GOOD-FIRST-ISSUES.md).
+Código de salida: `0` bien, `1` algo está `STUCK`, `2` no es un repo / falta git.
 
-Licencia MIT.
+## Contribuir
+
+¿Atascado en una situación que gitsos no conoce? Ese es el mejor informe de error que hay, consulta
+[CONTRIBUTING.md](../CONTRIBUTING.md) y los [good first issues](GOOD-FIRST-ISSUES.md). Licencia MIT.
