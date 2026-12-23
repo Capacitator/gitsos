@@ -1,5 +1,7 @@
 # gitsos
 
+[English](../README.md) · **Español**
+
 **¿Atascado con git? Ejecuta `gitsos`. Lee tu repositorio, dice qué pasó en lenguaje claro y te da los comandos.**
 
 ![gitsos después de un mal git reset --hard](demo-lost-commits.svg)

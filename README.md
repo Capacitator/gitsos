@@ -1,5 +1,7 @@
 # gitsos
 
+**English** · [Español](docs/README.es.md)
+
 **Stuck in git? Run `gitsos`. It reads your repo, says what happened in plain words, and gives you the commands.**
 
 ![gitsos after a bad git reset --hard](docs/demo-lost-commits.svg)
