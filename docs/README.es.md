@@ -4,7 +4,7 @@
 
 **¿Atascado con git? Ejecuta `gitsos`. Lee tu repositorio, te dice en lenguaje claro qué pasó y te da los comandos exactos para salir de ahí. Solo lectura: nunca modifica tu repositorio.**
 
-![gitsos encontrando commits que pensabas que habías perdido](../docs/demo-lost-commits.svg)
+![gitsos encontrando commits que pensabas que habías perdido](demo-lost-commits.svg)
 
 Git rara vez pierde tu trabajo. Simplemente no te dice dónde está. `gitsos` lo encuentra y te dice cómo recuperarlo.
 
@@ -64,9 +64,9 @@ gitsos
 - «Tengo un montón de stashes y ya no sé qué hay dentro».
 - «git está enfadado conmigo y no sé por qué»: ejecútalo y te lo dirá.
 
-La lista completa de situaciones, incluidos los casos en los que gitsos se queda callado a propósito, está en [docs/WHAT-IT-CHECKS.md](../docs/WHAT-IT-CHECKS.md).
+La lista completa de situaciones, incluidos los casos en los que gitsos se queda callado a propósito, está en [docs/WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md).
 
-![gitsos guiándote para salir de un rebase con conflictos](../docs/demo-rebase.svg)
+![gitsos guiándote para salir de un rebase con conflictos](demo-rebase.svg)
 
 ## ¿Por qué no preguntarle a un chatbot?
 
@@ -76,7 +76,7 @@ Puedes hacerlo, y a menudo ayuda. Pero un chatbot no puede ver tu repositorio: l
 
 ## Medido en repositorios reales
 
-Lo ejecutamos en 1.000 repositorios públicos con actividad reciente. En 971 no encontró nada que requiriera acción; los 29 casos restantes se examinan en [docs/EVIDENCE.md](../docs/EVIDENCE.md). El objetivo es que, si gitsos dice algo, merezca la pena leerlo.
+Lo ejecutamos en 1.000 repositorios públicos con actividad reciente. En 971 no encontró nada que requiriera acción; los 29 casos restantes se examinan en [docs/EVIDENCE.md](EVIDENCE.md). El objetivo es que, si gitsos dice algo, merezca la pena leerlo.
 
 ## ¿Esto ya existe?
 
@@ -88,6 +88,6 @@ Hay herramientas que explican mensajes de error de git y herramientas que hacen 
 python3 -m pytest
 ```
 
-Las contribuciones son bienvenidas; consulta [CONTRIBUTING.md](../CONTRIBUTING.md) y las [tareas ideales para empezar](../docs/GOOD-FIRST-ISSUES.md).
+Las contribuciones son bienvenidas; consulta [CONTRIBUTING.md](../CONTRIBUTING.md) y las [tareas ideales para empezar](GOOD-FIRST-ISSUES.md).
 
 Licencia MIT.
