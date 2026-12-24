@@ -20,10 +20,10 @@ También funciona como `git sos`, y desde un clon sin instalar: `python3 /path/t
 
 - **En Windows**, pega los comandos sugeridos en PowerShell, no en cmd.exe ni en Git Bash. En macOS y Linux, usa un shell POSIX.
 - **Solo lectura.** Nunca cambia tu repositorio, ni siquiera el índice. Imprime comandos; tú decides qué ejecutar.
-  Una prueba comprueba que ningún archivo de `.git` cambia, y el código solo puede llamar a una lista blanca de comandos de git de solo lectura.
+  Las pruebas comprueban que ningún archivo de `.git` cambia y que no se inicia ningún programa ni hook que traiga el repositorio.
 - **Python 3.9+ puro, sin dependencias, sin red, sin IA, sin cuenta.** Funciona sin conexión.
 - **Cada sugerencia lleva una etiqueta**: `[safe]`, `[rewrites history]` o `[can lose uncommitted work]`.
-- **Cada comando sugerido está probado.** La suite de pruebas construye 15 repositorios rotos, pega los comandos sugeridos
+- **Los comandos sugeridos están probados.** La suite de pruebas construye 19 repositorios rotos y muchas variantes, pega los comandos
   exactamente como se imprimen y comprueba con git puro que el problema desapareció y no se perdió nada.
 
 ## Pruébalo sin arriesgar nada
@@ -60,12 +60,12 @@ Detalles y las reglas detrás de cada uno: [WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md
 
 ## ¿Esto ya existe?
 
-En parte, y son buenas herramientas: [ugit](https://github.com/Bhupesh-V/ugit) (Bash + fzf, 1.5k estrellas) deshace
-tu *último comando de git*, [gitjk](https://github.com/mapmeld/gitjk) hace algo parecido y
-[Oh Shit, Git!?!](https://ohshitgit.com) es la mejor hoja de trucos. gitsos se diferencia en una cosa: parte del
-**estado del repositorio** en lugar de tu último comando. Eso es lo que necesitas cuando estás en un
-conflicto, un HEAD detached o una rama divergida, donde el «último comando» no es el problema. El rastro de evidencia
-(visitas en Stack Overflow, hilos en HN, recuentos de estrellas de los vecinos y debilidades) está en [EVIDENCE.md](EVIDENCE.md).
+En parte, y primero en el propio git: `git status` nombra una operación a medias y dice cómo seguir.
+[whygit](https://pypi.org/project/whygit/) es lo más parecido: también lee el estado del repositorio.
+[ugit](https://github.com/Bhupesh-V/ugit) y [git-undo](https://github.com/CedricPoint/git-undo) deshacen cosas, y
+[Oh Shit, Git!?!](https://ohshitgit.com) es la mejor hoja de trucos. De 30 repositorios rotos, gitsos arregló 20 (16 de los 16
+estados que conoce y 4 de otros 14), git-undo 12, whygit 11, ugit 11 y las pistas de `git status` 8. Cómo se midió:
+[EVIDENCE.md](EVIDENCE.md).
 
 ## Medido en repositorios reales
 
@@ -89,8 +89,9 @@ se muestran intencionadamente para cualquier commit de las últimas 24 horas que
   `git reset --hard`, o commits más antiguos que la caducidad del reflog de git (30 días para commits inalcanzables por defecto).
 - Las heurísticas pueden equivocarse. Oculta los commits inalcanzables que parecen la copia antigua de un commit
   enmendado o con rebase (por ejemplo, mismo asunto y fecha de autor, o mismo asunto y padre). Usa `--include-copies` para verlos.
-- Mira un repositorio y su reflog de HEAD. Los submódulos, los worktrees con disposiciones inusuales y los
-  monorepos muy grandes aún no están probados.
+- Mira una carpeta y su reflog de HEAD, y muestra los tres commits perdidos más recientes. No encuentra los commits hechos en un
+  worktree que ya eliminaste (`git fsck --unreachable` los lista) ni menciona los cambios dentro de un submódulo.
+- Aún no dice nada de un archivo demasiado grande para subir, un secreto subido o archivos borrados por `git clean`.
 - Solo en inglés por ahora. Necesita git 2.23+ (`git switch`).
 
 ## Uso
