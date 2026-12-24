@@ -12,9 +12,8 @@ import shlex
 from typing import List
 
 from .model import CAREFUL, HISTORY, LOSES, SAFE, STUCK, TIP, ORDER, Finding, Option, Step
-from .repo import Repo, run
+from .repo import DEFAULT_BRANCHES, Repo, run
 
-DEFAULT_BRANCHES = ("main", "master")
 
 # A plain `git stash` leaves new files where they are, and `git reset --hard` overwrites them. "Commit first" is no
 # help either: the reset takes that commit off the branch.

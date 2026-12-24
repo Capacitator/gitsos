@@ -19,6 +19,8 @@ NOT_INSIDE = ("--ignore-submodules=dirty",)
 
 ORIGIN = "%P%x1f%T%x1f%an%x1f%ae%x1f%at"
 
+DEFAULT_BRANCHES = ("main", "master")
+
 CONFLICT_CODES = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 
 
@@ -205,7 +207,10 @@ class Repo:
     def branch_on_server(self) -> bool:
         """The same for the branch that `git push` goes to: one of the same name."""
         name = (self.g("symbolic-ref", "-q", "HEAD") or "")[len("refs/heads/"):]
-        return any(self.is_ancestor("HEAD", "refs/remotes/%s/%s" % (rem, name)) for rem in self.remotes if name)
+        there = ["refs/remotes/%s/%s" % (rem, name) for rem in self.remotes if name]
+        if self.upstream_push and self.upstream_push[1] not in DEFAULT_BRANCHES:  # pushed under another name
+            there.append("@{u}")
+        return any(self.is_ancestor("HEAD", ref) for ref in there)
 
     @property
     def remotes(self) -> List[str]:

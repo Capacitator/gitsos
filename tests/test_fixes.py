@@ -399,6 +399,13 @@ class Fixes(helpers.SandboxCase):
         self.g(repo, "push", "-q", "--force", "origin", "HEAD")
         self.assertIn("git revert", self.get(repo, "last-action").options[0].steps[-1].note)
 
+    def test_undo_says_when_the_branch_has_another_name_on_the_server(self):
+        repo = self.make("amended")
+        self.g(repo, "switch", "-qc", "fix")
+        self.g(repo, "commit", "-q", "--amend", "-m", "Fix")
+        self.g(repo, "push", "-q", "-u", "origin", "fix:bob/fix")
+        self.assertIn("git revert", self.get(repo, "last-action").options[0].steps[-1].note)
+
     def test_undo_of_a_rebase_that_only_took_over_new_commits(self):
         """HEAD is a commit of the server then, but this branch is not on the server."""
         repo = self.make("behind")
