@@ -248,6 +248,11 @@ class Repo:
             self._status = res
         return self._status
 
+    @property
+    def replaced(self) -> List[str]:
+        """Files that git tracks and that are a folder now. `git stash` forgets what is in such a folder."""
+        return [f for f in self.status["modified"] if os.path.isdir(os.path.join(self.cwd, f)) and not os.path.lexists(os.path.join(self.cwd, f, ".git"))]
+
     def setting(self, name: str) -> str:
         """The value of one git setting, "" if it is not set."""
         return (self.g("config", "--get", name) or "").lower()

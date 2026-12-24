@@ -461,8 +461,15 @@ def pulls(r: Repo, note: str = "", more: str = ""):
     return rebase, merge
 
 
+def folder_for_file(r: Repo) -> List[Step]:
+    if not r.replaced:
+        return []
+    return [Step(None, "first move %s out of the repository: git knows a file with that name, not your folder, and forgets what "
+                       "is in there when it puts your edits aside" % ", ".join(r.replaced[:5]))]
+
+
 def no_shared_commit(r: Repo) -> List[Finding]:
-    up, move = r.upstream, in_the_way(r, "@{u}")
+    up, move = r.upstream, in_the_way(r, "@{u}") + folder_for_file(r)
     if r.g("rev-parse", "--is-shallow-repository") == "true":
         return [Finding(
             "diverged", CAREFUL, "The history here is too short to compare with %s" % up,
@@ -503,7 +510,8 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
                         if extra > 0 else ""))])],
         )]
     move = in_the_way(r, "@{u}") if behind else []
-    first = in_the_way(r, "@{u}", rebase=True) if ahead and behind else []
+    aside = folder_for_file(r) if ahead and behind else []
+    move, first = move + aside, in_the_way(r, "@{u}", rebase=True) + aside if ahead and behind else []
     rebase, merge = pulls(r, "then `git push`" + newer(r) if dest else "")
     if ahead and behind and not dest:  # it follows another branch of this repository
         return [Finding(
@@ -536,7 +544,10 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "behind", TIP, "%s has %d new commit%s you don't have" % (up, behind, "" if behind == 1 else "s"),
             "Nothing is wrong. Your branch is simply behind.",
             [Option("pull", "Bring them in (cannot create a conflict)", LOSES if move else SAFE,
-                    move + [Step("git pull --ff-only" + (" --no-autostash" if r.setting("merge.autoStash") == "true" else ""), "stops if your edits are in the way; but a file that .gitignore lists is "
+                    move + [Step("git pull%s --ff-only%s" % (
+                        # with pull.rebase it is a rebase after all, and that one follows rebase.autoStash
+                        " --no-rebase" if r.setting("pull.rebase") or r.setting("branch.%s.rebase" % r.branch) else "",
+                        " --no-autostash" if r.setting("merge.autoStash") == "true" else ""), "stops if your edits are in the way; but a file that .gitignore lists is "
                                                 "overwritten if the server has one with that name")])],
         )]
     return []

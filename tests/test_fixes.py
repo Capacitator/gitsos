@@ -523,6 +523,29 @@ class Fixes(helpers.SandboxCase):
                 self.assertIn("# staged", self.g(repo, "show", ":" + name))
                 self.assertIn("# in the folder", read(os.path.join(repo, name)))
 
+    def test_pull_with_a_folder_where_a_file_was(self):
+        repo = self.make("diverged")
+        name = self.g(repo, "ls-files").split("\n")[0]
+        os.remove(os.path.join(repo, name))
+        os.mkdir(os.path.join(repo, name))
+        sandbox.write(repo, name + "/x", "DEEP\n")
+        for o in self.get(repo, "diverged").options:
+            self.assertEqual(o.risk, "can lose uncommitted work")
+            self.assertIn(name, o.steps[0].note)
+
+    def test_fast_forward_with_rebase_settings_keeps_the_staged_version(self):
+        repo = self.make("behind")
+        self.g(repo, "config", "pull.rebase", "true")
+        self.g(repo, "config", "rebase.autoStash", "true")
+        name = self.g(repo, "ls-files").split("\n")[0]
+        old = read(os.path.join(repo, name))
+        sandbox.write(repo, name, old + "# staged\n")
+        self.g(repo, "add", name)
+        sandbox.write(repo, name, old + "# in the folder\n")
+        step = self.get(repo, "behind").options[0].steps[-1].cmd
+        subprocess.run(step, shell=True, cwd=repo, capture_output=True)  # git may refuse, but it must not lose anything
+        self.assertIn("# staged", self.g(repo, "show", ":" + name))
+
     def test_rebase_that_could_not_start(self):
         repo = self.make("diverged")
         name = self.g(repo, "ls-files").split("\n")[0]
