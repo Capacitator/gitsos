@@ -43,6 +43,8 @@ class Paint:
 
 def summary_lines(r: Repo) -> List[str]:
     b = r.branch
+    if r.trouble:  # git answers some questions with "no" when it cannot read the answer
+        return ["branch %s" % b] if b else []
     if not r.head:
         return ["branch %s has no commits yet, but other branches do." % b if b and r.g("rev-list", "-n", "1", "--all") else
                 "No commits yet in this repository."]
@@ -68,7 +70,7 @@ def summary_lines(r: Repo) -> List[str]:
                      " (all its commits are on the server)" if r.on_server else " (not pushed anywhere yet)"
     st = r.status
     parts = ["%d %s" % (len(st[k]), k) for k in ("conflicted", "staged", "modified", "untracked") if st[k]]
-    tree = ", ".join(parts) if parts else "clean" if not r.trouble else "git cannot say"
+    tree = ", ".join(parts) if parts else "clean"
     lines = ["%s | working folder: %s" % (where, tree)]
     n = r.stash_count
     if n:
@@ -95,7 +97,8 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
         out.append("The commands below are for another folder than the one you are in. Go there first:")
         out.append("       " + c("cyan", "$ " + visible("cd " + q(r.cwd))))
         out.append("")
-    risky = r.head and any(o.risk != SAFE for f in findings for o in f.options)  # a branch needs a commit to point to
+    # a branch needs a commit to point to, and in a damaged repository `git branch` can fail
+    risky = r.head and not r.trouble and any(o.risk != SAFE for f in findings for o in f.options)
     for i, f in enumerate(findings, 1):
         tag, col = TAG[f.severity]
         out.append(c(col, tag.ljust(8)) + c("bold", visible(f.title)))

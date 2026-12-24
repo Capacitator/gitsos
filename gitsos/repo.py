@@ -50,7 +50,9 @@ class Repo:
             rc2, out2, _ = run(self.cwd, "rev-parse", "--is-bare-repository")
             if rc2 == 0 and out2.strip() == "true":
                 raise NotARepo("this is a bare repository (no working folder); gitsos needs a normal clone")
-            if "parent directories" not in err:  # git has more to say, e.g. "bad config line 7 in file .git/config"
+            # "(or any of the parent directories)" or "(or any parent up to mount point /home)". Without that git has more
+            # to say, e.g. "bad config line 7 in file .git/config"
+            if "not a git repository (or any" not in err:
                 raise NotARepo("git cannot read this repository:\n" + err.strip())
             raise NotARepo("not inside a git repository" + (
                 ". There is a .git here, but git does not take it for one: is .git/HEAD missing or empty?"

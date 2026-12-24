@@ -78,6 +78,11 @@ class Diagnosis(helpers.SandboxCase):
         self.assertEqual(f.severity, "stuck")
         self.assertIn("app.py", str(f.options[0].steps[1].cmd))
 
+    def test_no_repository_up_to_the_mount_point(self):
+        said = "fatal: not a git repository (or any parent up to mount point /home)\nStopping at filesystem boundary."
+        with mock.patch("gitsos.repo.run", return_value=(128, "", said)), self.assertRaisesRegex(NotARepo, "^not inside a git"):
+            Repo(os.curdir)
+
     def test_conflicts_that_leave_no_note(self):
         """`git commit` refuses in all of these, so "Nothing looks wrong" would be false."""
         for cmd in (("merge", "--squash", "feature"), ("cherry-pick", "-n", "feature~1"), ("checkout", "-m", "feature")):

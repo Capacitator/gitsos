@@ -469,7 +469,9 @@ class Fixes(helpers.SandboxCase):
                 damage(repo)
                 found = self.findings(repo)
                 self.assertEqual([f.id for f in found], ["unreadable"])
-                render_text(Repo(repo), found)
+                text = render_text(Repo(repo), found)
+                for guess in ("No commits yet", "not on the server", "backup-before-sos", "working folder: clean"):
+                    self.assertNotIn(guess, text)
                 if option:
                     self.run_option(repo, found[0], option)
                     if name == "last commit":  # that branch was at this commit too, and never at another one

@@ -23,6 +23,16 @@ class OwnModules(unittest.TestCase):
                 self.assertNotIn("ran ", p.stderr)
                 self.assertEqual(p.returncode, 2, p.stderr)
 
+    @unittest.skipIf(os.name == "nt", "Windows does not delete the current folder")
+    def test_from_a_folder_that_was_deleted(self):
+        with tempfile.TemporaryDirectory() as other:
+            gone = os.path.join(other, "gone")
+            os.mkdir(gone)
+            p = subprocess.run("rmdir ../gone && exec '%s' -m gitsos '%s'" % (sys.executable, other), shell=True, cwd=gone,
+                               env=dict(os.environ, PYTHONPATH=ROOT), capture_output=True, text=True)
+            self.assertIn("not inside a git repository", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
