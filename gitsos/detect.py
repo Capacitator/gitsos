@@ -207,7 +207,7 @@ def in_progress(r: Repo) -> List[Finding]:
 
     if op == "merge":
         if files:
-            why = ("A merge is waiting for you: %d file%s have conflicting changes from both sides. "
+            why = ("A merge is waiting for you, with conflicting changes from both sides in %d file%s. "
                    "In the files, the part between <<<<<<< HEAD and ======= is YOUR branch, the part "
                    "after ======= is the incoming branch." % (len(files), "" if len(files) == 1 else "s"))
             fin = conflict_steps + [Step("git commit", "finishes the merge")]
@@ -352,7 +352,7 @@ def detached_head(r: Repo) -> List[Finding]:
         why = ("You are on a 'detached HEAD': not on any branch. You have %d commit%s here that no branch "
                "knows about. If you switch away now, they become hard to find." % (unique, "" if unique == 1 else "s"))
         opts = [Option("save", "Keep this work: put it on a new branch", SAFE,
-                       [Step("git switch -c rescued-work", "pick any name you like instead of rescued-work")])]
+                       [Step("git switch -c rescued-work", "pick any name that is still free instead of rescued-work")])]
         if back:
             opts.append(Option("discard", "Throw the new commits away and go back (they stay in the reflog for ~30 days)",
                                HISTORY, back))

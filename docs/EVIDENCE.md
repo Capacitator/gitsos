@@ -31,18 +31,40 @@ read the repo and do the diagnosis.
 
 | Repo | Stars | What it does | Gap |
 |---|---:|---|---|
-| Bhupesh-V/ugit | 1,510 | Bash+fzf menu: undo the *last git command* (20+ commands) | picks from your command history, does not look at the repo state; no help in a conflict, a detached HEAD or a diverged branch; last push Apr 2025 |
-| mapmeld/gitjk | 821 | "Undo what you just did" (Node) | last push Jul 2020; open issues: gives wrong advice for `git checkout <paths>`, breaks with aliases |
+| Bhupesh-V/ugit | 1,510 | Bash+fzf menu of 21 undo recipes, also for a merge with conflicts | you choose the recipe; it does not diagnose; last push Apr 2025 |
+| mapmeld/gitjk | 821 | "Undo what you just did" (Node) | needs the last command, not the state; last push Jul 2020 |
+| whygit (PyPI, Oct 2026) | not checked | reads the state of the repository, read-only, `--json` | no lost commits, dropped stashes, amended-after-push or commits on `main`; it does know big files and more error messages |
+| jesseduffield/lazygit | not checked | git TUI; `z` undoes the last step from the reflog | no diagnosis |
 | SethRobertson/GitFixUm | 237 | Long document on fixing mistakes | document, not a tool |
 | whatthefoo/ohshitgit | 146 | CLI menu of the ohshitgit recipes (Node) | last push Sep 2018; static menu, user must self-diagnose |
 | dinakars777/git-time-machine | 75 | TUI to browse reflog | Rust TUI, shows history, does not diagnose |
-| CedricPoint/git-undo, y7823366-oss/git-finds | 0 | brand new (Oct, Dec 2026) | tiny |
+| CedricPoint/git-undo, y7823366-oss/git-finds | 0 | brand new (Oct, Dec 2026); both find lost commits, git-undo also handles operations in progress | fixed 12 and 6 of the 30 cases below |
 | ksylor/ohshitgit | 1,566 | the website | web page, not a tool |
 
 Search queries tried: `git undo`, `git recover`, `git oops`, `git rescue`, `git mistakes`, `reflog`
-(name + description). No tool found that *reads the repository's current state* (mid-rebase, detached HEAD, diverged,
-orphaned commits in the reflog, stale lock file...) and says in plain words what happened and what to type.
-That is the gap. Star ceiling of the neighbours: about 1.5 k (ugit, ohshitgit).
+(name + description). The first version of this page said that no other tool reads the current state of the repository.
+That was wrong: whygit does. Star ceiling of the undo tools: about 1.5 k (ugit, ohshitgit).
+
+## Compared by running them (24 Dec 2026)
+
+30 broken repositories, 16 in states that gitsos has a sandbox for and 14 others, each also with uncommitted edits where
+that is possible. "Fixed" means: one printed suggestion, run literally in a fresh copy, reaches the goal that was written
+down before. In a conflict, giving up counts too. git 2.43, Linux, one person's judgement.
+
+| Tool | the 16 | the 14 | Total | Suggestions that lost uncommitted edits |
+|---|---:|---:|---:|---|
+| gitsos `--deep` | 16 | 4 | 20 | 3, all labelled `can lose uncommitted work`; none of the 42 labelled `safe` |
+| git-undo 0f4de5a | 8 | 4 | 12 | 3, all labelled destructive |
+| ugit 5.9, with the best menu entry picked for it | 7 | 4 | 11 | 2, after a question |
+| whygit 9a49c10 | 9 | 2 | 11 | 0 |
+| hints of `git status` | 7 | 1 | 8 | 0 |
+| git-finds 4bd1696 | 3 | 3 | 6 | 0 |
+| gitjk 0.1.14 | 1 | 0 | 1 | 0 |
+
+lazygit's `z` was tried on 12 of them and fixed 4. The run was made before the fixes that it led to (submodule conflicts,
+for example). gitsos was worse at: a 120 MB file in a commit (whygit), a file deleted on one side of a merge (`git status`,
+whygit), getting a deleted file back (ugit), and commits of a removed worktree (git-undo, git-finds). No tool brought back
+files deleted by `git clean` or edits lost by `git checkout`.
 
 ## Honest expectations
 
@@ -74,3 +96,7 @@ Median 0.45 s per repository, slowest 2.4 s. The single `CAREFUL` was a real unr
 (its branch had been deleted, probably after a squash-merge), which is the known false-alarm class.
 Before the "same parent / same subject" filter was added, amended commits were reported as lost; the
 test `test_amend_is_not_reported_as_lost` now covers that.
+
+On 24 Dec 2026, 60 fresh clones (`--depth 30`) of popular GitHub projects gave no finding at all; median 0.5 s, slowest 2.3 s on
+a busy 4-core Linux machine. In a full clone of git/git (83,000 commits) a normal run takes 0.4 s. `--deep` runs `git fsck`:
+about 40 s there.
