@@ -98,6 +98,27 @@ def leftover_lock(r: Repo) -> List[Finding]:
     )]
 
 
+def unreadable(r: Repo) -> List[Finding]:
+    """A disk that was full, a power cut or a sync program can damage .git."""
+    problem = r.trouble
+    if not problem:
+        return []
+    opts = [Option("copy", "First copy this whole folder, with .git, to another place", SAFE,
+                   [Step("git fsck --full", "then this lists what is damaged; it changes nothing")])]
+    if "index file" in problem or "index " in problem and "signature" in problem:
+        index = r.display_path("index")
+        opts.append(Option("index", "Then let git make a new index (the list of what `git add` has staged)", LOSES,
+                           [Step("mv %s %s" % (qpath(index), qpath(index + ".broken"))),
+                            Step("git reset", "your files stay as they are; you have to `git add` again")]))
+    if r.remotes:
+        opts.append(Option("clone", "Or start again from the server", SAFE,
+                           [Step(None, "clone the project into a new folder and copy your changed files over. Commits that you "
+                                       "never pushed are only in the damaged copy, so keep that")]))
+    return [Finding("unreadable", STUCK, "git cannot read all of this repository",
+                    "Something in .git is damaged or missing, so the rest of this report would be a guess. git says: "
+                    + problem[:300], opts)]
+
+
 def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
     # a file that was deleted on one side has no markers either, but there --ours or --theirs can fail
     plain = r.without_markers([f for f in files if f in r.both_changed])
@@ -601,6 +622,9 @@ def dangling_stashes(r: Repo) -> List[Finding]:
 def diagnose(r: Repo, deep: bool = False, max_age_days: int = 30, include_copies: bool = False) -> List[Finding]:
     found: List[Finding] = []
     found += leftover_lock(r)
+    damaged = unreadable(r)
+    if damaged:
+        return found + damaged
     found += in_progress(r)
     conflict = stash_conflict(r) or unresolved(r)
     found += conflict

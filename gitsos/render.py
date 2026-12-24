@@ -67,7 +67,7 @@ def summary_lines(r: Repo) -> List[str]:
                      " (all its commits are on the server)" if r.on_server else " (not pushed anywhere yet)"
     st = r.status
     parts = ["%d %s" % (len(st[k]), k) for k in ("conflicted", "staged", "modified", "untracked") if st[k]]
-    tree = ", ".join(parts) if parts else "clean"
+    tree = ", ".join(parts) if parts else "clean" if not r.trouble else "git cannot say"
     lines = ["%s | working folder: %s" % (where, tree)]
     n = r.stash_count
     if n:

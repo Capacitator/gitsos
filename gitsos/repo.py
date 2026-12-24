@@ -83,6 +83,15 @@ class Repo:
         return p
 
     # -- basic state -----------------------------------------------------
+    @functools.cached_property
+    def trouble(self) -> str:
+        """What git says when it cannot read all of this repository, else ""."""
+        for cmd in (("status", "--porcelain", "--untracked-files=no", *NOT_INSIDE), ("rev-list", "-n", "1", "--all")):
+            rc, _, err = run(self.cwd, *cmd)
+            if rc != 0:
+                return err.strip()
+        return ""
+
     @property
     def head(self) -> Optional[str]:
         return self.g("rev-parse", "-q", "--verify", "HEAD")

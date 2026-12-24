@@ -424,6 +424,41 @@ class Fixes(helpers.SandboxCase):
             sandbox.commit(repo, "%da.py" % n, "edited\n", "Edit %d" % n)
         self.assertEqual([t["subject"] for t in Repo(repo).lost_tips()], ["Part b of 2"])
 
+    def test_damaged_repositories(self):
+        def cut(name):
+            return lambda repo: sandbox.write(repo, name, "")
+
+        def remove(name):
+            sha = [None]
+
+            def f(repo):
+                sha[0] = self.g(repo, "rev-parse", name)
+                path = os.path.join(repo, ".git", "objects", sha[0][:2], sha[0][2:])
+                os.chmod(path, 0o666)  # Windows does not delete a read-only file
+                os.remove(path)
+            return f
+
+        for name, damage, option, state in (
+                ("another branch", cut(".git/refs/heads/other"), "", None),
+                ("index", lambda repo: sandbox.write(repo, ".git/index", "garbage"), "index", ""),
+                ("last commit", remove("HEAD"), "", None),
+                ("tree", remove("HEAD^{tree}"), "", None)):
+            with self.subTest(name):
+                repo = self.make("clean")
+                sandbox.commit(repo, "test_app.py", "x\n", "Local")
+                self.g(repo, "rm", "-q", "test_app.py")
+                self.g(repo, "commit", "-qm", "Remove")
+                self.g(repo, "revert", "--no-edit", "HEAD")
+                self.g(repo, "branch", "other")
+                damage(repo)
+                found = self.findings(repo)
+                self.assertEqual([f.id for f in found], ["unreadable"])
+                render_text(Repo(repo), found)
+                if option:
+                    self.run_option(repo, found[0], option)
+                    self.assertNotIn("unreadable", self.ids(repo))
+                    self.assertEqual(self.g(repo, "status", "--porcelain"), state)
+
     def test_local_upstream_is_not_called_the_server(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic", "--track", "main")
