@@ -25,7 +25,8 @@ READ_ONLY_COMMANDS = {
 
 # .git/config can name programs that git starts by itself, even for a plain `git status`
 # or `git log`. Looking at a repository must not run them.
-NO_PROGRAMS = ("-c", "core.fsmonitor=false", "-c", "log.showSignature=false")
+# diff.autoRefreshIndex: GIT_OPTIONAL_LOCKS does not stop `git diff` from writing the index (and then git runs a hook).
+NO_PROGRAMS = ("-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "diff.autoRefreshIndex=false")
 
 
 class GitMissing(Exception):

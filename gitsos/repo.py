@@ -12,6 +12,10 @@ from .git import run, run_raw
 # Fixed options, so the user's git config cannot change what we compare or start a diff program.
 DIFF_OPTS = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none")
 
+# A submodule has a .git/config of its own, with programs of its own. Say when it is at another commit, but do not look
+# for edits inside it: no command that gitsos prints touches those.
+NOT_INSIDE = ("--ignore-submodules=dirty",)
+
 ORIGIN = "%P%x1f%T%x1f%an%x1f%ae%x1f%at"
 
 CONFLICT_CODES = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
@@ -181,7 +185,7 @@ class Repo:
     @property
     def status(self) -> Dict[str, List[str]]:
         if self._status is None:
-            rc, out, _ = run(self.cwd, "status", "--porcelain=v1", "-z", "--untracked-files=normal",
+            rc, out, _ = run(self.cwd, "status", "--porcelain=v1", "-z", "--untracked-files=normal", *NOT_INSIDE,
                              "--no-renames")  # a rename is two staged changes, and unstaging has to name both
             res = {"staged": [], "modified": [], "untracked": [], "conflicted": []}
             parts = out.split("\0") if rc == 0 else []
@@ -218,7 +222,7 @@ class Repo:
     def conflicted_files(self) -> List[str]:
         # Ask for literal paths, without Git's own quoting or octal escapes.
         # From the top: in a subfolder diff.relative=true would leave files out and cut the names of the others.
-        _, out, _ = run(self.top, "diff", "--name-only", "--diff-filter=U", "-z")
+        _, out, _ = run(self.top, "diff", *NOT_INSIDE, "--name-only", "--diff-filter=U", "-z")
         files = [self.from_here(f) for f in out.rstrip("\0").split("\0")] if out else []
         return files or self.status["conflicted"]
 
@@ -246,7 +250,7 @@ class Repo:
         git leaves no note that a `stash pop` stopped. But each conflict keeps the original and the incoming version
         of the file, and after a pop those are exactly the old and new version in the stash.
         """
-        rc, out, _ = run(self.top, "status", "--porcelain=v2", "-z", "--untracked-files=no")
+        rc, out, _ = run(self.top, "status", "--porcelain=v2", "-z", "--untracked-files=no", *NOT_INSIDE)
         rows = [e.split(" ", 10) for e in out.split("\0") if e.startswith("u ")] if rc == 0 else []
         if not rows:
             return None

@@ -19,6 +19,16 @@ class NoPrograms(helpers.SandboxCase):
         os.chmod(script, os.stat(script).st_mode | stat.S_IXUSR)
         return script, marker
 
+    def age(self, repo):
+        """Another date on every file, so that git has to read them again."""
+        for name in os.listdir(repo):
+            if os.path.isfile(os.path.join(repo, name)):
+                os.utime(os.path.join(repo, name), (1000000000, 1000000000))
+
+    def bytes_of(self, repo, name):
+        with open(os.path.join(repo, name), "rb") as f:
+            return f.read()
+
     def look(self, repo):
         r = Repo(repo)
         render_text(r, self.findings(repo, deep=True))
@@ -54,6 +64,28 @@ class NoPrograms(helpers.SandboxCase):
         self.g(repo, "update-ref", "HEAD", self.g(repo, "hash-object", "-t", "commit", "-w", path))
         self.g(repo, "config", "gpg.program", script)
         self.g(repo, "config", "log.showSignature", "true")
+        self.look(repo)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_hook_is_not_started_and_the_index_stays(self):
+        repo = self.make("merge-conflict")
+        _, marker = self.plant(repo, "hook")
+        os.replace(os.path.join(self.dest, "hook.sh"), os.path.join(repo, ".git", "hooks", "post-index-change"))
+        self.age(repo)
+        index = self.bytes_of(repo, ".git/index")
+        self.look(repo)
+        self.assertEqual(self.bytes_of(repo, ".git/index"), index)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_program_of_a_submodule_is_not_started(self):
+        repo, lib = self.make("clean"), self.make("clean")
+        self.g(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib")
+        self.g(repo, "commit", "-qam", "Add lib")
+        sub = os.path.join(repo, "lib")
+        script, marker = self.plant(repo, "sub")
+        self.g(sub, "config", "filter.x.clean", script)
+        sandbox.write(repo, ".git/modules/lib/info/attributes", "* filter=x\n")
+        self.age(sub)
         self.look(repo)
         self.assertFalse(os.path.exists(marker))
 
