@@ -222,6 +222,34 @@ class Fixes(helpers.SandboxCase):
         sandbox.write(repo, ".env", "MY SECRET\n")
         self.check_switch(repo, "detached-head", "back")
 
+    def test_other_commands_that_overwrite_an_ignored_file_say_so(self):
+        """These have no option to stop, so the label must not be [safe] and the file must be named."""
+        def pull(repo):
+            self.ignored_file(repo)
+            self.g(repo, "push", "-q", "origin", "team:main")
+
+        def diverged(repo):
+            pull(repo)
+            sandbox.commit(repo, "new.py", "x = 1\n", "Work of my own")
+
+        for setup, fid, key in ((pull, "behind", "pull"), (diverged, "diverged", "merge"),
+                                (diverged, "diverged", "rebase")):
+            with self.subTest(fid, key=key):
+                repo = self.make("clean")
+                setup(repo)
+                if os.path.exists(os.path.join(repo, ".env")):
+                    os.remove(os.path.join(repo, ".env"))
+                quiet = next(o for o in self.get(repo, fid, deep=True).options if o.key == key)
+                self.assertNotEqual(quiet.risk, LOSES)
+                self.assertTrue(quiet.steps[0].cmd)
+                sandbox.write(repo, ".env", "MY SECRET\n")
+                f = self.get(repo, fid, deep=True)
+                o = next(o for o in f.options if o.key == key)
+                self.assertEqual(o.risk, LOSES)
+                self.assertIn(".env", o.steps[0].note)
+                self.run_option(repo, f, key)
+                self.assertEqual(read(os.path.join(repo, ".env")), "TEAM\n")  # so the warning is true
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")

@@ -334,23 +334,24 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
              Option("server", "Or drop your new version and go back to what the server has", LOSES,
                     [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE)])],
         )]
+    move = in_the_way(r, "@{u}") if behind else []
     if ahead and behind:
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
             "You have %d commit%s that the server doesn't, and the server has %d that you don't. "
             "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
             "%d commit%s from the server." % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s"),
-            [Option("rebase", "Put your commits on top of theirs (straight history)", HISTORY,
-                    [Step("git pull --rebase", "then `git push`")]),
-             Option("merge", "Or combine both histories with a merge commit", SAFE,
-                    [Step("git pull --no-rebase", "then `git push`")])],
+            [Option("rebase", "Put your commits on top of theirs (straight history)", LOSES if move else HISTORY,
+                    move + [Step("git pull --rebase", "then `git push`")]),
+             Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
+                    move + [Step("git pull --no-rebase", "then `git push`")])],
         )]
     if behind:
         return [Finding(
             "behind", TIP, "%s has %d new commit%s you don't have" % (up, behind, "" if behind == 1 else "s"),
             "Nothing is wrong. Your branch is simply behind.",
-            [Option("pull", "Bring them in (cannot create a conflict)", SAFE,
-                    [Step("git pull --ff-only", "stops if your edits are in the way; but a file that .gitignore lists is "
+            [Option("pull", "Bring them in (cannot create a conflict)", LOSES if move else SAFE,
+                    move + [Step("git pull --ff-only", "stops if your edits are in the way; but a file that .gitignore lists is "
                                                 "overwritten if the server has one with that name")])],
         )]
     return []
