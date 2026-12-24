@@ -403,6 +403,33 @@ def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
                         "stops if the server has anything newer than %s; plain `--force` would delete it" % lease.split(":")[1])])
 
 
+def pulls(r: Repo, note: str = ""):
+    """The commands for `git pull` as a rebase and as a merge, in a form that also works with your edits and settings."""
+    dirty = r.status["staged"] or r.status["modified"]
+    rebase = Step("git pull --rebase" + (" --autostash" if dirty else ""), note)
+    merge = [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else ""), note)]
+    if r.status["staged"]:
+        merge.insert(0, Step("git stash", "a merge does not start while something is staged; `git stash pop` brings it back "
+                                          "when the merge is done"))
+    return rebase, merge
+
+
+def no_shared_commit(r: Repo) -> List[Finding]:
+    up = r.upstream
+    if r.g("rev-parse", "--is-shallow-repository") == "true":
+        return [Finding(
+            "diverged", CAREFUL, "The history here is too short to compare with %s" % up,
+            "This is a shallow clone (`git clone --depth`): the commit where your branch and '%s' split is not here, so any "
+            "count of new commits would be wrong." % up,
+            [Option("deepen", "Get the rest of the history, then run gitsos again", SAFE, [Step("git fetch --unshallow")])])]
+    return [Finding(
+        "diverged", CAREFUL, "Your branch and %s have nothing in common" % up,
+        "They do not share a single commit, for example because the project on the server was started with a README and "
+        "yours with `git init`. A plain `git pull` refuses to combine them.",
+        [Option("merge", "If they belong together: combine both histories with a merge commit", SAFE,
+                [Step("git pull --no-rebase --allow-unrelated-histories", "files that both have can conflict")])])]
+
+
 def diverged_or_behind(r: Repo) -> List[Finding]:
     if r.operation or r.branch is None:
         return []
@@ -411,6 +438,8 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
         return []
     ahead, behind = ab
     up = r.upstream
+    if ahead and behind and not r.g("merge-base", "HEAD", "@{u}"):
+        return no_shared_commit(r)
     dest = r.upstream_push
     old = r.rewritten_after_push() if ahead and behind and dest else None
     if old:
@@ -427,15 +456,16 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
                         if extra > 0 else ""))])],
         )]
     move = in_the_way(r, "@{u}") if behind else []
+    rebase, merge = pulls(r, "then `git push`" if dest else "")
     if ahead and behind and not dest:  # it follows another branch of this repository
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
             "Your branch follows '%s', which has %d commit%s that you don't, and you have %d that it doesn't."
             % (up, behind, "" if behind == 1 else "s", ahead),
             [Option("rebase", "Put your commits on top of it (straight history)", LOSES if move else HISTORY,
-                    move + [Step("git pull --rebase")]),
+                    move + [rebase]),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
-                    move + [Step("git pull --no-rebase")])])]
+                    move + merge)])]
     if ahead and behind:
         gone = r.pushed_and_removed() if dest else []
         mine, last = "", []
@@ -449,16 +479,16 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
             "%d commit%s from the server.%s" % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s", mine),
             [Option("rebase", "Put your commits on top of the server's (straight history)", LOSES if move else HISTORY,
-                    move + [Step("git pull --rebase", "then `git push`")]),
+                    move + [rebase]),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
-                    move + [Step("git pull --no-rebase", "then `git push`")])] + last,
+                    move + merge)] + last,
         )]
     if behind:
         return [Finding(
             "behind", TIP, "%s has %d new commit%s you don't have" % (up, behind, "" if behind == 1 else "s"),
             "Nothing is wrong. Your branch is simply behind.",
             [Option("pull", "Bring them in (cannot create a conflict)", LOSES if move else SAFE,
-                    move + [Step("git pull --ff-only", "stops if your edits are in the way; but a file that .gitignore lists is "
+                    move + [Step("git pull --ff-only" + (" --no-autostash" if r.setting("merge.autoStash") == "true" else ""), "stops if your edits are in the way; but a file that .gitignore lists is "
                                                 "overwritten if the server has one with that name")])],
         )]
     return []

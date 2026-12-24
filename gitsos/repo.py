@@ -239,7 +239,7 @@ class Repo:
 
     def setting(self, name: str) -> str:
         """The value of one git setting, "" if it is not set."""
-        return self.g("config", "--get", name).lower()
+        return (self.g("config", "--get", name) or "").lower()
 
     @property
     def both_changed(self) -> set:

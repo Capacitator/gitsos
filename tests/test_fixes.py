@@ -462,6 +462,44 @@ class Fixes(helpers.SandboxCase):
                     self.assertNotIn("unreadable", self.ids(repo))
                     self.assertEqual(self.g(repo, "status", "--porcelain").replace(" M", "A "), state)
 
+    def test_diverged_with_edits_and_other_settings(self):
+        for setting in ("", "merge.ff=only", "pull.ff=only"):
+            for staged in (False, True):
+                for option in ("rebase", "merge"):
+                    with self.subTest(setting, staged=staged, option=option):
+                        repo = self.make("diverged")
+                        if setting:
+                            self.g(repo, "config", *setting.split("="))
+                        name = self.g(repo, "ls-files").split("\n")[0]
+                        sandbox.write(repo, name, read(os.path.join(repo, name)) + "# edit\n")
+                        if staged:
+                            self.g(repo, "add", name)
+                        self.run_option(repo, self.get(repo, "diverged"), option)
+                        if staged and option == "merge":
+                            self.g(repo, "stash", "pop", "-q")
+                        self.assertIn("# edit", read(os.path.join(repo, name)))
+                        self.assertNotIn("diverged", self.ids(repo))
+
+    def test_no_shared_commit(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "--orphan", "new")
+        sandbox.commit(repo, "mine.py", "x\n", "Mine")
+        self.g(repo, "branch", "-q", "--set-upstream-to=origin/main")
+        f = self.get(repo, "diverged")
+        self.assertIn("nothing in common", f.title)
+        self.run_option(repo, f, "merge")
+        self.assertNotIn("diverged", self.ids(repo))
+
+    def test_shallow_clone(self):
+        repo = self.make("diverged")
+        self.g(repo, "fetch", "-q")
+        # what `git fetch --depth 1` leaves behind
+        sandbox.write(repo, ".git/shallow", "".join(self.g(repo, "rev-parse", n) + "\n" for n in ("@{u}", self.g(repo, "merge-base", "@{u}", "HEAD"))))
+        f = self.get(repo, "diverged")
+        self.assertIn("too short", f.title)
+        self.run_option(repo, f, "deepen")
+        self.assertIn("both moved on", self.get(repo, "diverged").title)
+
     def test_local_upstream_is_not_called_the_server(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic", "--track", "main")
