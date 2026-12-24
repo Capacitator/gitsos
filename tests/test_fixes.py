@@ -407,6 +407,23 @@ class Fixes(helpers.SandboxCase):
             f.write("%s %s A <a@b.c> %d +0000\trebase (pick): x\n" % (head, head, time.time()) * 1000)
         self.assertIn("lost-commits", self.ids(repo))
 
+    def test_several_squash_merged_branches_from_one_place(self):
+        repo = self.make("clean")
+        for n in range(4):
+            self.g(repo, "switch", "-qc", "b%d" % n, "HEAD" if n == 0 else "main~%d" % n)
+            for part in ("a", "b"):
+                sandbox.commit(repo, "%d%s.py" % (n, part), "x\n", "Part %s of %d" % (part, n))
+            self.g(repo, "switch", "-q", "main")
+            if n == 2:
+                sandbox.commit(repo, "other.py", "x\n", "Not merged")
+            else:
+                self.g(repo, "merge", "-q", "--squash", "b%d" % n)
+                self.g(repo, "commit", "-qm", "Squash %d" % n)
+            self.g(repo, "branch", "-qD", "b%d" % n)
+        for n in range(4):
+            sandbox.commit(repo, "%da.py" % n, "edited\n", "Edit %d" % n)
+        self.assertEqual([t["subject"] for t in Repo(repo).lost_tips()], ["Part b of 2"])
+
     def test_local_upstream_is_not_called_the_server(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic", "--track", "main")

@@ -451,23 +451,34 @@ class Repo:
         shas = [self.g("rev-parse", "-q", "--verify", n + "^{commit}") for n in names]
         return list(dict.fromkeys(s for s in shas if s))
 
+    @functools.lru_cache(maxsize=None)
+    def _g(self, *args) -> Optional[str]:
+        return self.g(*args)
+
+    def _forks(self, tip: str, main: str) -> List[str]:
+        """The merge bases of a commit and a branch. Many lost branches started at the same place, so ask git from there:
+        nothing in the row of lost commits before `tip` can be on `main`."""
+        while len(self._lost.get(tip, ())) == 1:
+            tip = self._lost[tip][0]
+        return (self._g("merge-base", "--all", tip, main) or "").split()
+
     def squashed_into(self, tip: str, max_commits: int = 500) -> Optional[str]:
         """The commit on a main branch that contains ALL the changes of the branch that ended at `tip`, or None.
 
         Only an exact match counts: hiding work that is really lost is worse than a false alarm.
         """
         for main in self._main_tips():
-            fork = self.g("merge-base", tip, main)
+            fork = (self._forks(tip, main) + [""])[0]
             if not fork or fork in (tip, main):
                 continue
             rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", fork, tip, "--")
             files = set(out.splitlines())
             if rc != 0 or not files:
                 continue
-            rc, out, _ = run(self.top, "log", *DIFF_OPTS, "--no-show-signature", "--no-merges", "--name-only",
-                             "-n", str(max_commits), "--format=%x1e%H", fork + ".." + main, "--")
+            out = self._g("log", *DIFF_OPTS, "--no-show-signature", "--no-merges", "--name-only",
+                          "-n", str(max_commits), "--format=%x1e%H", fork + ".." + main, "--") or ""
             want = None
-            for entry in out.split("\x1e")[1:] if rc == 0 else []:
+            for entry in out.split("\x1e")[1:]:
                 sha, _, names = entry.partition("\n")
                 if {n for n in names.split("\n") if n} != files:
                     continue  # cheap test first; diffs are only read for commits that touch the same files
@@ -492,7 +503,7 @@ class Repo:
 
         squashed_into() covers the other case: the files were edited again, but one commit made the same change.
         """
-        bases = (self.g("merge-base", "--all", tip, head) or "").split()
+        bases = self._forks(tip, head)
         if len(bases) != 1:
             return False
         base = bases[0]
