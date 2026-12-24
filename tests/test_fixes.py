@@ -614,6 +614,48 @@ class Fixes(helpers.SandboxCase):
                 self.run_option(repo, self.get(repo, op), "abort")
                 self.assertNotIn(op, self.ids(repo))
 
+    def test_a_copy_hides_a_lost_commit_only_when_nothing_is_missing_in_it(self):
+        clock = [time.time() - 5000]
+
+        def run(repo, *args, todo=None, **kw):
+            clock[0] += 60
+            env = {"GIT_%s_DATE" % who: "%d +0000" % clock[0] for who in ("AUTHOR", "COMMITTER")}
+            with mock.patch.dict(sandbox.IDENT, GIT_SEQUENCE_EDITOR="sed -i.bak %s" % todo if todo else "true", GIT_EDITOR="true", **env):
+                sandbox.git(repo, *args, **kw)
+
+        def commit(repo, name, text, subject, *more):
+            sandbox.write(repo, name, text)
+            run(repo, "add", name)
+            run(repo, "commit", "-qm", subject, *more)
+
+        def squash_and_drop(repo):
+            run(repo, "branch", "backup")
+            commit(repo, "c.py", "c\n", "Part c")
+            run(repo, "rebase", "-q", "-i", "main", todo="-e '2s/^pick/squash/' -e '/Part c/d'")
+            return ["Part c"]
+
+        def rebase_undone(repo):
+            run(repo, "switch", "-q", "main")
+            commit(repo, "m.py", "m\n", "On main")
+            run(repo, "switch", "-q", "work")
+            run(repo, "rebase", "-q", "main")
+            run(repo, "reset", "-q", "--hard", "ORIG_HEAD")
+            return []
+
+        def picked_and_undone(repo):
+            run(repo, "switch", "-q", "main")
+            run(repo, "cherry-pick", "work~1", "work")
+            run(repo, "reset", "-q", "--hard", "HEAD~2")
+            return []
+
+        for case in (squash_and_drop, rebase_undone, picked_and_undone):
+            with self.subTest(case.__name__):
+                repo = self.make("clean")
+                run(repo, "switch", "-q", "-c", "work")
+                commit(repo, "a.py", "a\n", "Part a")
+                commit(repo, "b.py", "b\n", "Part b")
+                self.assertEqual(case(repo), [t["subject"] for t in Repo(repo).lost_tips()])
+
     def test_no_shared_commit_with_edits_settings_and_an_ignored_file(self):
         repo = self.make("clean")
         self.ignored_file(repo)

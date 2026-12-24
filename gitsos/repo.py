@@ -477,8 +477,8 @@ class Repo:
                         found.add((f[5], f[0].split(" ")[0]))
         return found
 
-    def _kept_by_rebase(self, tip: str, lost) -> bool:
-        """True when a rebase began at `tip` and kept each of the commits `lost`, maybe with another message or squashed.
+    def _kept_by_rebase(self, tip: str) -> bool:
+        """True when a rebase began at `tip` and kept each commit, maybe with another message or squashed.
         What the rebase made is in the reflog too, so if that is lost as well, it is found by itself."""
         log, start, melted = self.reflog, None, 0
         for i in range(len(log) - 1, 0, -1):
@@ -490,7 +490,7 @@ class Repo:
             elif start and "(finish):" in new.action:
                 # git keeps the author and the date of each commit, but not of one that it melts into another
                 who = [self.g("log", "--no-show-signature", "--no-merges", "--format=%an%x1f%ae%x1f%at", *what)
-                       for what in (["--no-walk", *lost], [start + ".." + new.sha])]
+                       for what in ([start + ".." + tip], [start + ".." + new.sha])]
                 gone = collections.Counter((who[0] or "").split("\n")) - collections.Counter((who[1] or "").split("\n"))
                 return bool(who[0] and who[1]) and sum(gone.values()) <= melted
             elif start and "(abort)" in new.action:
@@ -699,7 +699,7 @@ class Repo:
                             new.append(s)
                 # the newest few: comparing a commit with the main branches takes 20 ms, and there can be thousands
                 ends = [t] + [s for s in skipped if s in later][:5]
-                end = next((s for s in ends if len(back(s)) <= 100 and self._kept_by_rebase(s, back(s))), None) or next(
+                end = next((s for s in ends if self._kept_by_rebase(s)), None) or next(
                     (s for s in ends if self._changes_in_head(s, head) or self.squashed_into(s)), None)
                 # `git reset --soft main` and then one commit of it all
                 if not end and moved_by.startswith("reset: ") and idx > 1 and log[idx - 2].action.startswith("commit: ") \
