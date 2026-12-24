@@ -423,6 +423,13 @@ def no_upstream(r: Repo) -> List[Finding]:
     if r.upstream_push:
         return []  # git knows where it goes, but the branch is not there: usually merged and deleted on the server
     remote = "origin" if "origin" in r.remotes else r.remotes[0]
+    there = "%s/%s" % (remote, r.branch)
+    if r.ok("rev-parse", "-q", "--verify", "refs/remotes/" + there):  # pushed without -u
+        return [Finding(
+            "no-upstream", TIP, "'%s' does not know that it belongs to '%s'" % (r.branch, there),
+            "The branch is on the server, but without this link a plain `git push` or `git pull` may not know where to go.",
+            [Option("link", "Link the two", SAFE, [Step("git branch " + q("--set-upstream-to=" + there))])],
+        )]
     return [Finding(
         "no-upstream", TIP, "'%s' is not on %s yet" % (r.branch, remote),
         "A plain `git push` will fail with \"has no upstream branch\" until you tell git where this branch goes.",
@@ -461,7 +468,7 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     a = e.action
     p7 = r.short(prev) if prev else None
     ab = r.ahead_behind()
-    pushed = bool(r.upstream) and r.is_ancestor("HEAD", "@{u}")
+    pushed = r.on_server
     what, opts = None, []
     if a.startswith("commit (initial)") or not prev:
         return []
@@ -524,6 +531,9 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
                        in_the_way(r, prev) + [Step("git reset --hard " + p7, HARD_NOTE)])]
     if not opts:
         return []
+    if pushed and a.startswith(("commit", "merge", "rebase", "cherry-pick", "revert")) and "Fast-forward" not in a:
+        opts[0].steps.append(Step(None, "careful: this is on the server already, so after the undo `git push` is rejected. To undo a "
+                                        "change that others may have, use `git revert`"))
     return [Finding("last-action", TIP, "Your last git action (%s): you %s" % (ago(r.now - e.ts), what),
                     "git remembers every move in the reflog, so most of these can be undone. The reflog says: " + a[:70], opts)]
 

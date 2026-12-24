@@ -63,7 +63,8 @@ def summary_lines(r: Repo) -> List[str]:
             else:
                 where += " (in sync with %s)" % r.upstream
         elif r.remotes:
-            where += " (its branch is not on the server)" if r.upstream_push else " (not pushed anywhere yet)"
+            where += " (its branch is not on the server)" if r.upstream_push else \
+                     " (all its commits are on the server)" if r.on_server else " (not pushed anywhere yet)"
     st = r.status
     parts = ["%d %s" % (len(st[k]), k) for k in ("conflicted", "staged", "modified", "untracked") if st[k]]
     tree = ", ".join(parts) if parts else "clean"

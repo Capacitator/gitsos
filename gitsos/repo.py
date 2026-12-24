@@ -164,6 +164,11 @@ class Repo:
         return [row[1] for row in rows] if all(len(row) == 2 and row[0] == me for row in rows) else []
 
     @property
+    def on_server(self) -> bool:
+        """The last fetch or push has seen HEAD on a remote, with or without `git push -u`."""
+        return self.g("rev-list", "-n", "1", "HEAD", "--not", "--remotes") == ""
+
+    @property
     def remotes(self) -> List[str]:
         return (self.g("remote") or "").split()
 

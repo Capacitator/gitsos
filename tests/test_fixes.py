@@ -12,6 +12,8 @@ from unittest import mock
 import helpers
 from gitsos import sandbox
 from gitsos.model import HISTORY, LOSES, SAFE
+from gitsos.render import render_text
+from gitsos.repo import Repo
 
 
 def read(path):
@@ -367,6 +369,27 @@ class Fixes(helpers.SandboxCase):
         self.assertNotIn("off your branch", self.get(repo, "rewritten-after-push").options[1].steps[-1].note)
         sandbox.commit(repo, "x.py", "x = 1\n", "Something new")
         self.assertIn("takes 1 commit off your branch", self.get(repo, "rewritten-after-push").options[1].steps[-1].note)
+
+    def test_pushed_without_upstream(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "nav")
+        self.assertEqual(self.ids(repo)[0], "no-upstream")
+        self.assertIn("not on origin yet", self.get(repo, "no-upstream").title)
+        sandbox.commit(repo, "nav.py", "NAV = []\n", "Add navbar")
+        self.assertIn("(not pushed anywhere yet)", render_text(Repo(repo), []))
+        self.assertIn("last-action", self.ids(repo))
+        self.g(repo, "push", "-q", "origin", "nav")
+        self.assertIn("(all its commits are on the server)", render_text(Repo(repo), []))
+        self.assertEqual(self.ids(repo), ["no-upstream"])  # and no "undo the commit", as after any push
+        self.run_option(repo, self.get(repo, "no-upstream"), "link")
+        self.assertEqual(self.g(repo, "rev-parse", "--abbrev-ref", "@{u}"), "origin/nav")
+        self.assertEqual(self.ids(repo), [])
+
+    def test_undo_says_when_it_is_on_the_server_already(self):
+        repo = self.make("amended")
+        self.assertNotIn("git revert", str(self.get(repo, "last-action")))
+        self.g(repo, "push", "-q", "--force", "origin", "HEAD:refs/heads/other")
+        self.assertIn("git revert", self.get(repo, "last-action").options[0].steps[-1].note)
 
     def test_leave_bisect(self):
         repo = self.make("bisect")
