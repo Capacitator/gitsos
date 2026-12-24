@@ -381,7 +381,9 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
             "lost-commits", CAREFUL,
             "%d commit%s that no branch points to: '%s'" % (n, "" if n == 1 else "s", t["subject"][:50]),
             "%s is not on any branch, tag or remote, so normal git commands cannot see it. "
-            "git still has it for about 30 days. %s" % (("The newest, %s (%s)," if n > 1 else "Commit %s (%s)") % (s7, ago(r.now - t["when"])), cause), opts))
+            "git keeps it for about 30 days after you left it. %s" % (("The newest, %s (%s)," if n > 1 else "Commit %s (%s)") % (s7, ago(r.now - t["when"])), cause), opts))
+    if len(out) == 3:
+        out[-1].why += " There can be more than these three: rescue the ones you want, then run gitsos again."
     return out
 
 

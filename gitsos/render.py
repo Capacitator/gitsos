@@ -44,7 +44,8 @@ class Paint:
 def summary_lines(r: Repo) -> List[str]:
     b = r.branch
     if not r.head:
-        return ["No commits yet in this repository."]
+        return ["branch %s has no commits yet, but other branches do." % b if b and r.g("rev-list", "-n", "1", "--all") else
+                "No commits yet in this repository."]
     if r.operation:
         where = "in the middle of a%s %s" % ("n" if r.operation == "am" else "", r.operation)
     elif b is None:
@@ -84,7 +85,7 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
         out.append(c("dim", visible(line)))
     out.append("")
     if not any(f.severity in (STUCK, CAREFUL) for f in findings):
-        out.append(c("green", "Nothing looks wrong.") + " No half-finished operation, no lost commits, nothing blocking you."
+        out.append(c("green", "Nothing looks wrong.") + " No half-finished operation, no lost commits seen, nothing blocking you."
                    + (" A few tips:" if findings else ""))
         out.append("")
     if not findings:

@@ -14,7 +14,7 @@ import helpers
 from gitsos import sandbox
 from gitsos.model import HISTORY, LOSES, SAFE
 from gitsos.render import render_text
-from gitsos.repo import Repo
+from gitsos.repo import NotARepo, Repo
 
 
 def read(path):
@@ -553,6 +553,29 @@ class Fixes(helpers.SandboxCase):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")
         self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_git_has_more_to_say_than_not_a_repository(self):
+        for name, text, says in ((".git/config", "[core\n", "bad config"), (".git/HEAD", "", "There is a .git here")):
+            with self.subTest(name):
+                repo = self.make("clean")
+                sandbox.write(repo, name, text)
+                with self.assertRaisesRegex(NotARepo, says):
+                    Repo(repo)
+
+    def test_more_lost_commits_than_shown(self):
+        repo = self.make("clean")
+        for i in range(5):
+            self.g(repo, "switch", "-q", "--detach", "main")
+            sandbox.commit(repo, "n%d.py" % i, "x\n", "Lost %d" % i)
+        self.g(repo, "switch", "-q", "main")
+        lost = [f for f in self.findings(repo) if f.id == "lost-commits"]
+        self.assertIn("more than these three", lost[-1].why)
+        self.assertNotIn("more than", lost[0].why)
+
+    def test_a_new_branch_without_commits(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "--orphan", "new")
+        self.assertIn("other branches do", render_text(Repo(repo), self.findings(repo)))
 
     def test_many_dropped_stashes_do_not_start_a_process_each(self):
         repo = self.make("dropped-stash")
