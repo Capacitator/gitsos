@@ -85,7 +85,7 @@ se muestran intencionadamente para cualquier commit de las últimas 24 horas que
 - No puede recuperar lo que git ya no tiene: cambios sin commit destruidos por `git checkout .` o
   `git reset --hard`, o commits más antiguos que la caducidad del reflog de git (30 días para commits inalcanzables por defecto).
 - Las heurísticas pueden equivocarse. Oculta los commits inalcanzables que parecen la copia antigua de un commit
-  enmendado o con rebase (mismo asunto o mismo padre). Usa `--include-copies` para verlos.
+  enmendado o con rebase (por ejemplo, mismo asunto y fecha de autor, o mismo asunto y padre). Usa `--include-copies` para verlos.
 - Mira un repositorio y su reflog de HEAD. Los submódulos, los worktrees con disposiciones inusuales y los
   monorepos muy grandes aún no están probados.
 - Solo en inglés por ahora. Necesita git 2.23+ (`git switch`).

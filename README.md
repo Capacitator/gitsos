@@ -85,7 +85,7 @@ are intentionally shown for any commit from the last 24 hours that is not pushed
 - It cannot recover what git no longer has: uncommitted edits destroyed by `git checkout .` or
   `git reset --hard`, or commits older than git's reflog expiry (30 days for unreachable commits by default).
 - Heuristics can be wrong. It hides unreachable commits that look like the old copy of an amended or rebased
-  commit (same subject, or same parent). Use `--include-copies` to see them.
+  commit (for example the same subject and author date, or the same subject and parent). Use `--include-copies` to see them.
 - It looks at one repository and its HEAD reflog. Submodules, worktrees with unusual layouts, and very large
   monorepos are not tested yet.
 - English only for now. Needs git 2.23+ (`git switch`).

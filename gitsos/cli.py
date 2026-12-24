@@ -25,7 +25,7 @@ def main(argv=None) -> int:
                     help="also scan the object store for dropped stashes (slower on big repositories)")
     ap.add_argument("--days", type=int, default=30, help="how far back to look for lost commits (default 30)")
     ap.add_argument("--include-copies", action="store_true",
-                    help="also list unreachable commits whose message matches a commit you still have "
+                    help="also list unreachable commits that look like an old version of a commit you still have "
                          "(old copies from rebase/amend; hidden by default)")
     ap.add_argument("--sandbox", metavar="NAME",
                     help="create a throwaway repository in a broken state to try gitsos on; "

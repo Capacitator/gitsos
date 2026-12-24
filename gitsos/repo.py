@@ -285,8 +285,15 @@ class Repo:
         return self.g("log", "-1", "--format=%s", sha) or ""
 
     def reachable_subjects(self, n: int = 300) -> set:
-        out = self.g("log", "-n", str(n), "--format=%s", "HEAD") or ""
-        return set(out.splitlines())
+        """(subject, author and date) and (subject, first parent) of recent commits. A subject alone, such as "wip"
+        or "fix", says nothing: work that is really lost can have the same one."""
+        out = self.g("log", "-n", str(n), "--format=" + ORIGIN + "%x1f%s", "HEAD") or ""
+        found = set()
+        for ln in out.split("\n"):
+            f = ln.split("\x1f", 5)
+            if len(f) == 6:
+                found |= {(f[5], "\x1f".join(f[2:5])), (f[5], f[0].split(" ")[0])}
+        return found
 
     def reachable_parents(self, n: int = 300) -> set:
         out = self.g("log", "-n", str(n), "--format=%P", "HEAD") or ""
@@ -429,14 +436,14 @@ class Repo:
             if not include_copies and t in amended:
                 continue  # the new version is on a branch, or is a tip of its own
             subj = self.subject(t)
-            if not include_copies and subj in copies:
+            parents, tree, who = ((self.g("log", "-1", "--format=" + ORIGIN, t) or "").split("\x1f", 2) + ["", ""])[:3]
+            parents = parents.split()
+            if not include_copies and ((subj, who) in copies or (subj, (parents + [""])[0]) in copies):
                 skipped.append(t)
                 continue  # almost always the old copy of a rebased or amended commit
             idx = next(i for i, e in enumerate(log) if e.sha == t)
             moved_by = log[idx - 1].action if idx > 0 else ""
             n = self.g("rev-list", "--count", t, "--not", "--all")
-            parents, tree, who = ((self.g("log", "-1", "--format=" + ORIGIN, t) or "").split("\x1f", 2) + ["", ""])[:3]
-            parents = parents.split()
             if not include_copies and int(n or 1) == 1 and parents:
                 # A sibling alone proves nothing: other work can start from the same parent.
                 if (parents[0], who) in origins or (parents[0], tree) in origins:

@@ -246,6 +246,16 @@ class Diagnosis(helpers.SandboxCase):
         sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
         self.assertIn("Add payments", self.get(repo, "lost-commits").title)
 
+    def test_lost_commit_with_a_common_subject_is_reported(self):
+        repo = self.make("clean")
+        with mock.patch.dict(sandbox.IDENT, GIT_AUTHOR_DATE="2024-01-01T00:00:00"):
+            sandbox.commit(repo, "a.py", "a\n", "wip")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, "pay.py", "pay\n", "wip")
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, "branch", "-q", "-D", "feature")
+        self.assertIn("'wip'", self.get(repo, "lost-commits").title)
+
     def test_replaced_commits_are_quiet_after_main_moves_on(self):
         # every way here gives the commit a new message, so the subject cannot be what hides it
         reword = {"GIT_SEQUENCE_EDITOR": "sed -i.bak 's/^pick/reword/'", "GIT_EDITOR": "echo Reworded >"}
