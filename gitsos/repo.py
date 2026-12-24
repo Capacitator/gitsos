@@ -49,6 +49,7 @@ class Repo:
         self.prefix = (self.g("rev-parse", "--show-prefix") or "").rstrip("/")
         self._reflog: Optional[List[ReflogEntry]] = None
         self._status: Optional[Dict[str, List[str]]] = None
+        self._both = set()
 
     # -- helpers ---------------------------------------------------------
     def g(self, *args) -> Optional[str]:
@@ -174,6 +175,8 @@ class Repo:
                 if xy == "??":
                     res["untracked"].append(path)
                 elif xy in CONFLICT_CODES:
+                    if xy in ("UU", "AA"):
+                        self._both.add(path)
                     res["conflicted"].append(path)
                 else:
                     if xy[0] not in " ?!":
@@ -183,11 +186,33 @@ class Repo:
             self._status = res
         return self._status
 
+    @property
+    def both_changed(self) -> set:
+        """Conflicted files that exist on both sides."""
+        return self._both if self.status["conflicted"] else set()
+
     def conflicted_files(self) -> List[str]:
         # Ask for literal paths, without Git's own quoting or octal escapes.
         _, out, _ = run(self.cwd, "diff", "--name-only", "--diff-filter=U", "-z")
         files = [self.from_here(f) for f in out.rstrip("\0").split("\0")] if out else []
         return files or self.status["conflicted"]
+
+    def without_markers(self, files: List[str]) -> List[str]:
+        """Conflicted files that exist but have no <<<<<<< line: git cannot merge a binary file or a symlink, and leaves
+        one version there. Or the user has fixed them already."""
+        found = []
+        for f in files:
+            p = os.path.join(self.cwd, f)
+            if os.path.islink(p):
+                found.append(f)
+            elif os.path.isfile(p):
+                try:
+                    with open(p, "rb") as fh:
+                        if not any(ln.startswith(b"<<<<<<<") for ln in fh):
+                            found.append(f)
+                except OSError:
+                    pass
+        return found
 
     def conflicting_stash(self, limit: int = 20):
         """The stash that the conflicts come from, or None. A dict: index (in `git stash list`, None if several stashes

@@ -293,6 +293,26 @@ class Fixes(helpers.SandboxCase):
         self.assertEqual(self.g(repo, "status", "--porcelain"), "M login.py\n?? new.txt")
         self.assertEqual(read(os.path.join(repo, "login.py")), "edited\n")
 
+    def test_a_picture_has_no_conflict_lines(self):
+        """`git add` alone would keep one version, and dropping the stash then throws the other one away."""
+        repo = self.make("clean")
+        logo = os.path.join(repo, "logo.png")
+        for data, cmd in ((b"\0old", "commit"), (b"\0mine", "stash"), (b"\0team", "commit")):
+            with open(logo, "wb") as f:
+                f.write(data)
+            self.g(repo, "add", "logo.png")
+            self.g(repo, *((cmd,) if cmd == "stash" else (cmd, "-q", "-m", "Logo")))
+        sandbox.git(repo, "stash", "pop", check=False)
+        o = next(o for o in self.get(repo, "stash-conflict").options if o.key == "resolve")
+        self.assertIn("no such lines in logo.png", o.steps[1].note)
+        self.g(repo, "checkout", "--theirs", "--", "logo.png")  # as the note says
+        self.run_option(repo, self.get(repo, "stash-conflict"), "resolve")
+        with open(logo, "rb") as f:
+            self.assertEqual(f.read(), b"\0mine")
+        for name in ("stash-conflict", "merge-conflict", "rebase-conflict"):
+            f = self.findings(self.make(name))[0]
+            self.assertNotIn("no such lines", "".join(s.note for o in f.options for s in o.steps))
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")

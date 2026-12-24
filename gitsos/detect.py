@@ -94,9 +94,17 @@ def index_lock(r: Repo) -> List[Finding]:
     )]
 
 
-def resolve_steps(files: List[str]) -> List[Step]:
+def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
+    # a file that was deleted on one side has no markers either, but there --ours or --theirs can fail
+    plain = r.without_markers([f for f in files if f in r.both_changed])
+    note = []
+    if plain:
+        what = ", ".join(plain[:5]) + (" and %d more" % (len(plain) - 5) if len(plain) > 5 else "")
+        note = [Step(None, "no such lines in %s. If you did not fix that yourself, git could not merge it (e.g. a picture) and "
+                           "you have to pick one version: `git checkout --ours -- FILE` takes the one from HEAD, "
+                           "`git checkout --theirs -- FILE` the one that came in" % what)]
     return [Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
-                       "keep the version you want and delete those three marker lines")] + \
+                       "keep the version you want and delete those three marker lines")] + note + \
            [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
             for i, b in enumerate(batches(files))]
 
@@ -106,7 +114,7 @@ def in_progress(r: Repo) -> List[Finding]:
     if not op:
         return []
     files = r.conflicted_files()
-    conflict_steps = resolve_steps(files) if files else []
+    conflict_steps = resolve_steps(r, files) if files else []
 
     # abort and skip put the files back, also the ones the user has already fixed by hand, and git has no copy of those.
     # A rebase resets every tracked file; the others leave edits alone that are not staged and not part of the conflict.
@@ -207,8 +215,8 @@ def stash_conflict(r: Repo) -> List[Finding]:
     if not found:
         return []
     files = r.conflicted_files()
-    steps = resolve_steps(files)
-    add = steps[1:]
+    steps = resolve_steps(r, files)
+    add = [s for s in steps if s.cmd]
     opts = [Option("resolve", "Resolve the conflict and keep both", SAFE, steps)]
     # A control character is printed as "?", which git reads as a wildcard: this command could then overwrite another file.
     if found["all_exist"] and not any(ord(c) < 32 or ord(c) == 127 for f in files for c in f):
@@ -251,7 +259,7 @@ def unresolved(r: Repo) -> List[Finding]:
         "No merge or rebase is waiting, but git refuses to commit or switch until this is solved. It can come from "
         "`git merge --squash`, `git cherry-pick -n`, `git apply --3way`, `git checkout -m` or a stash that is gone. In the "
         "files, the part after <<<<<<< is what you had and the part after ======= is what came in.",
-        [Option("resolve", "Resolve the conflict, then commit as usual", SAFE, resolve_steps(files)),
+        [Option("resolve", "Resolve the conflict, then commit as usual", SAFE, resolve_steps(r, files)),
          Option("undo", "Or give up: put the files back as they are in your last commit", LOSES,
                 [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away; edits in "
                                            "other files stay")])])]
