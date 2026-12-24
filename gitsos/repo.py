@@ -317,6 +317,12 @@ class Repo:
             found += [f for f in here[i:i + 200] if any(f == g.rstrip("/") or g.endswith("/") and f.startswith(g) for g in gone)]
         return [self.from_here(f) for f in found]
 
+    def rebase_stop(self):
+        """(word, rest) of the line in the list of `git rebase -i` where git stopped, e.g. ("exec", "make test")."""
+        done = (self.read(os.path.join("rebase-merge", "done")) or "").split("\n")[-1]
+        word, _, rest = done.partition(" ")
+        return {"e": "edit", "x": "exec", "b": "break"}.get(word, word), rest
+
     def rebase_progress(self):
         """(step, total, onto-branch, branch being rebased) or None."""
         for d, cur, tot in (("rebase-merge", "msgnum", "end"), ("rebase-apply", "next", "last")):

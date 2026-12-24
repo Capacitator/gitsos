@@ -130,20 +130,33 @@ def in_progress(r: Repo) -> List[Finding]:
         prog = r.rebase_progress()
         where = "step %d of %d" % (prog[0], prog[1]) if prog else "in the middle"
         onbr = (" of '%s'" % prog[2]) if prog and prog[2] else ""
+        word, cmd = r.rebase_stop()
+        planned = word in ("edit", "exec", "break")  # so a conflict here comes from another command, run during the stop
+        if planned and any(r.exists(h) for h in ("CHERRY_PICK_HEAD", "REVERT_HEAD", "MERGE_HEAD")):
+            conflict_steps.append(Step("git commit", "the cherry-pick, revert or merge you started during the rebase"))
+        stop = "because it needs you"
+        if files:
+            stop = "because of conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s")
+        elif planned:
+            stop = {"edit": "because you marked this commit with `edit`: change it now, or go on",
+                    "exec": "because this command failed: `%s`. git does not run it again when you go on" % cmd[:200],
+                    "break": "because you put `break` there"}[word]
         why = ("You are %s of a rebase%s. A rebase replays your commits one by one on top of another base, "
-               "and it stopped %s." % (where, onbr,
-               "because of conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s") if files else "because it needs you")
-               )
+               "and it stopped %s." % (where, onbr, stop))
         if files:
             why += (" Careful: during a rebase the words are swapped. 'ours' / HEAD is the branch you are "
                     "rebasing ONTO, and 'theirs' is YOUR commit that is being replayed.")
         cont = [Step("git rebase --continue", "go on to the next commit")]
+        if not files and not planned:
+            cont.insert(0, Step(None, "if git said that an untracked file would be overwritten, move that file somewhere else first"))
         opts = [Option("continue", "Resolve the conflict and continue" if files else "Continue the rebase",
                        SAFE, conflict_steps + cont),
                 Option("skip", "Drop just this one commit and carry on", LOSES,
                        [Step("git rebase --skip", "this commit's change is left out (it stays in the reflog); " + fixed)]),
                 Option("abort", "Give up: go back to how things were before the rebase", LOSES,
                        [Step("git rebase --abort", "your branch returns to where it was when you started; " + fixed)])]
+        if planned:
+            del opts[1]  # the commit is in already, and --skip would not take it out
         return [Finding("rebase", STUCK, "A rebase is in progress", why, opts)]
 
     if op == "merge":

@@ -443,6 +443,49 @@ class Fixes(helpers.SandboxCase):
         sandbox.git(repo, "merge", "feature", check=False)
         self.assertEqual([o.key for o in self.get(repo, "lost-commits").options], ["rescue"])
 
+    def rebase_i(self, repo, todo):
+        """`git rebase -i HEAD~2`, with `todo` put after the first commit in the list, or "edit" for that commit itself."""
+        script = "sed -i.bak '1s/^pick/edit/'" if todo == "edit" else "sed -i.bak '1a\\\n%s\n'" % todo
+        with mock.patch.dict(sandbox.IDENT, GIT_SEQUENCE_EDITOR=script):
+            sandbox.git(repo, "rebase", "-i", "HEAD~2", check=False)
+
+    def test_rebase_stopped_on_purpose(self):
+        """--skip does not leave out the commit then, so it must not be offered as "drop this commit"."""
+        for todo, says in (("edit", "with `edit`"), ("break", "`break`"), ("exec false", "command failed: `false`")):
+            with self.subTest(todo):
+                repo = self.make("clean")
+                self.rebase_i(repo, todo)
+                f = self.get(repo, "rebase")
+                self.assertIn(says, f.why)
+                self.assertEqual([o.key for o in f.options], ["continue", "abort"])
+                self.run_option(repo, f, "continue")
+                self.assertEqual(self.g(repo, "log", "--format=%s").split("\n"), ["Add tests", "Add login form", "Add app skeleton"])
+
+    def test_cherry_pick_that_stopped_during_a_rebase(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-qc", "other", "HEAD~2")
+        sandbox.commit(repo, "login.py", "other\n", "Other")
+        self.g(repo, "switch", "-q", "-")
+        self.rebase_i(repo, "edit")
+        sandbox.git(repo, "cherry-pick", "other", check=False)
+        f = self.get(repo, "rebase")
+        self.assertEqual([o.key for o in f.options], ["continue", "abort"])
+        sandbox.write(repo, "login.py", "both\n")
+        self.run_option(repo, f, "continue")
+        self.assertEqual(self.g(repo, "log", "--format=%s").split("\n"),
+                         ["Add tests", "Other", "Add login form", "Add app skeleton"])
+
+    def test_rebase_with_an_untracked_file_in_the_way(self):
+        repo = self.make("clean")
+        self.rebase_i(repo, "break")
+        sandbox.write(repo, "test_app.py", "mine\n")
+        sandbox.git(repo, "rebase", "--continue", check=False)
+        f = self.get(repo, "rebase")
+        self.assertIn("untracked file", f.options[0].steps[0].note)
+        os.rename(os.path.join(repo, "test_app.py"), os.path.join(repo, "mine.py"))
+        self.run_option(repo, f, "continue")
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s"), "Add tests")
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")
