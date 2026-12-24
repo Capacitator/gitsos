@@ -284,8 +284,8 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
         out.append(Finding(
             "lost-commits", CAREFUL,
             "%d commit%s that no branch points to: '%s'" % (n, "" if n == 1 else "s", t["subject"][:50]),
-            "%s (%s) is not on any branch, tag or remote, so normal git commands cannot see it. "
-            "git still has it for about 30 days. %s" % ("The newest is " + s7 if n > 1 else "Commit " + s7, ago(r.now - t["when"]), cause), opts))
+            "%s is not on any branch, tag or remote, so normal git commands cannot see it. "
+            "git still has it for about 30 days. %s" % (("The newest, %s (%s)," if n > 1 else "Commit %s (%s)") % (s7, ago(r.now - t["when"])), cause), opts))
     return out
 
 

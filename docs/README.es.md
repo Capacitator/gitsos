@@ -16,7 +16,7 @@ cd my-broken-repo
 gitsos                                                     # también funciona como: git sos
 ```
 
-- **En Windows**, pega los comandos sugeridos en PowerShell. En macOS y Linux, usa un shell POSIX.
+- **En Windows**, pega los comandos sugeridos en PowerShell, no en cmd.exe ni en Git Bash. En macOS y Linux, usa un shell POSIX.
 - **Solo lectura.** Nunca cambia tu repositorio, ni siquiera el índice. Imprime comandos; tú decides qué ejecutar.
   Una prueba comprueba que ningún archivo de `.git` cambia, y el código solo puede llamar a una lista blanca de comandos de git de solo lectura.
 - **Python 3.9+ puro, sin dependencias, sin red, sin IA, sin cuenta.** Funciona sin conexión.

@@ -25,6 +25,10 @@ class Diagnosis(helpers.SandboxCase):
         self.assertIn("Add filters", f.title)
         self.assertIn("2 commits", f.title)
         self.assertIn("reset", f.why)
+        self.assertRegex(f.why, r"^The newest, [0-9a-f]{7,} \([^)]+\), is not on any branch")
+        one = self.make("wrong-branch")
+        self.g(one, "reset", "-q", "--hard", "HEAD~1")
+        self.assertRegex(self.get(one, "lost-commits").why, r"^Commit [0-9a-f]{7,} \([^)]+\) is not on any branch")
 
     def test_deleted_branch_finds_unmerged_work(self):
         repo = self.make("deleted-branch")
