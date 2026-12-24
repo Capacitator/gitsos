@@ -19,7 +19,7 @@ ENV = dict(
 )
 
 READ_ONLY_COMMANDS = {
-    "rev-parse", "symbolic-ref", "status", "rev-list", "reflog", "log", "diff",
+    "rev-parse", "symbolic-ref", "status", "rev-list", "reflog", "log", "ls-files", "diff",
     "merge-base", "remote", "stash", "branch", "fsck", "show", "cat-file", "for-each-ref", "config",
 }
 

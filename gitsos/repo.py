@@ -355,15 +355,21 @@ class Repo:
         _, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", "--diff-filter=D", "-z", old, "HEAD", "--")
         return len({self._in_place_of(f) for f in out.split("\0")} - {""})
 
-    def overwritten_by(self, target: str) -> List[str]:
+    def overwritten_by(self, target: str, rebase: bool = False) -> Optional[List[str]]:
         """Files that git replaces without asking when it goes from HEAD to `target`: the new commit has them, HEAD does
-        not, and the ones in the folder are listed in .gitignore. git only protects untracked files that are not."""
+        not, and the ones in the folder are listed in .gitignore. git only protects untracked files that are not.
+        None if git cannot compare the two. A rebase also writes the files that your commits added and removed again."""
         # resolved first: the name can come from a file in .git, and `git diff --output=x` would write a file
         sha = self.g("rev-parse", "-q", "--verify", target + "^{commit}")
         if not sha:
             return []
         rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", "--diff-filter=A", "-z", "HEAD", sha, "--")
-        here = sorted({self._in_place_of(f) for f in out.split("\0")} - {""}) if rc == 0 else []
+        if rc != 0:
+            return None
+        if rebase:
+            out += "\0" + run(self.top, "log", *DIFF_OPTS, "--no-show-signature", "--format=", "--name-only", "--diff-filter=A", "-z",
+                              sha + "..HEAD", "--")[1]
+        here = sorted({self._in_place_of(f) for f in out.split("\0")} - {""})
         found = []
         for i in range(0, len(here), 200):  # Windows allows about 32,000 characters in a command
             out = run(self.top, "status", "--porcelain=v1", "-z", "--no-renames", "--ignored=matching", "--untracked-files=all",
@@ -372,6 +378,10 @@ class Repo:
             found += [f for f in here[i:i + 200] if any(
                 f == g.rstrip("/") or g.endswith("/") and f.startswith(g) or g.startswith(f + "/") for g in gone)]
         return [self.from_here(f) for f in found]
+
+    @property
+    def has_ignored(self) -> bool:
+        return bool(self.g("ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "--", ":(top)"))
 
     def _in_place_of(self, path: str) -> str:
         """What is in the folder now where git wants to write `path`, or "". It can also be a file, or a link, where

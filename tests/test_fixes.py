@@ -583,6 +583,18 @@ class Fixes(helpers.SandboxCase):
         sandbox.write(repo, "d", "MY SECRET\n")
         self.assertIn("1 file", str(self.get(repo, "last-action").options[0]))
 
+    def test_rebase_over_a_file_that_was_committed_once(self):
+        repo = self.make("diverged")
+        sandbox.commit(repo, "x.env", "1\n", "Oops")
+        self.g(repo, "rm", "-q", "--cached", "x.env")
+        sandbox.commit(repo, ".gitignore", "*.env\n", "Untrack")
+        sandbox.write(repo, "x.env", "MY SECRET\n")
+        self.g(repo, "fetch", "-q")
+        rebase, merge = self.get(repo, "diverged").options[:2]
+        self.assertIn("x.env", rebase.steps[0].note)
+        self.assertEqual((rebase.risk, merge.risk), ("can lose uncommitted work", "safe"))
+        self.assertIn("after your last `git fetch`", merge.steps[-1].note)
+
     def test_no_shared_commit(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "--orphan", "new")

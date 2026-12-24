@@ -55,9 +55,12 @@ def batches(files: List[str], size: int = 8) -> List[str]:
     return [" ".join(qpath(f) for f in files[i:i + size]) for i in range(0, len(files), size)]
 
 
-def in_the_way(r: Repo, target: str, verb: str = "copy") -> List[Step]:
+def in_the_way(r: Repo, target: str, verb: str = "copy", rebase: bool = False) -> List[Step]:
     """A first step for commands that check out `target`, when that would destroy files such as .env."""
-    files = r.overwritten_by(target)
+    files = r.overwritten_by(target, rebase)
+    if files is None:
+        return [Step(None, "git could not say here which files change: %s the files that .gitignore lists and that you need "
+                           "somewhere else first, because git does not protect them" % verb)]
     if not files:
         return []
     what = ", ".join(files[:5]) + (" and %d more" % (len(files) - 5) if len(files) > 5 else "")
@@ -430,6 +433,10 @@ def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
                         "stops if the server has anything newer than %s; plain `--force` would delete it" % lease.split(":")[1])])
 
 
+def newer(r: Repo) -> str:
+    return "; also overwrites a file that .gitignore lists if the server got one of that name after your last `git fetch`" if r.has_ignored else ""
+
+
 def pulls(r: Repo, note: str = "", more: str = ""):
     """The commands for `git pull` as a rebase and as a merge, in a form that also works with your edits and settings."""
     dirty = r.status["staged"] or r.status["modified"]
@@ -488,14 +495,15 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
                         if extra > 0 else ""))])],
         )]
     move = in_the_way(r, "@{u}") if behind else []
-    rebase, merge = pulls(r, "then `git push`" if dest else "")
+    first = in_the_way(r, "@{u}", rebase=True) if ahead and behind else []
+    rebase, merge = pulls(r, "then `git push`" + newer(r) if dest else "")
     if ahead and behind and not dest:  # it follows another branch of this repository
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
             "Your branch follows '%s', which has %d commit%s that you don't, and you have %d that it doesn't."
             % (up, behind, "" if behind == 1 else "s", ahead),
-            [Option("rebase", "Put your commits on top of it (straight history)", LOSES if move else HISTORY,
-                    move + rebase),
+            [Option("rebase", "Put your commits on top of it (straight history)", LOSES if first else HISTORY,
+                    first + rebase),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
                     move + merge)])]
     if ahead and behind:
@@ -510,8 +518,8 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "You have %d commit%s that the server doesn't, and the server has %d that you don't. "
             "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
             "%d commit%s from the server.%s" % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s", mine),
-            [Option("rebase", "Put your commits on top of the server's (straight history)", LOSES if move else HISTORY,
-                    move + rebase),
+            [Option("rebase", "Put your commits on top of the server's (straight history)", LOSES if first else HISTORY,
+                    first + rebase),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
                     move + merge)] + last,
         )]
