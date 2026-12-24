@@ -213,7 +213,8 @@ class Repo:
 
     def conflicted_files(self) -> List[str]:
         # Ask for literal paths, without Git's own quoting or octal escapes.
-        _, out, _ = run(self.cwd, "diff", "--name-only", "--diff-filter=U", "-z")
+        # From the top: in a subfolder diff.relative=true would leave files out and cut the names of the others.
+        _, out, _ = run(self.top, "diff", "--name-only", "--diff-filter=U", "-z")
         files = [self.from_here(f) for f in out.rstrip("\0").split("\0")] if out else []
         return files or self.status["conflicted"]
 

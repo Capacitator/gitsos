@@ -412,6 +412,37 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, f, "rebase")
         self.assertEqual(self.g(repo, "log", "-2", "--format=%s"), "On topic\nOn main")
 
+    def test_other_locks(self):
+        for name in ("HEAD.lock", "config.lock", "packed-refs.lock", "refs/heads/main.lock"):
+            with self.subTest(name):
+                repo = self.make("clean")
+                open(os.path.join(repo, ".git", name), "w").close()
+                f = self.get(repo, "index-lock")
+                self.assertIn(os.path.basename(name), f.why)
+                self.run_option(repo, f, "remove-lock")
+                self.assertEqual(self.ids(repo), [])
+
+    def test_merge_on_a_detached_head(self):
+        """`git switch -c x` is refused while a merge is waiting, so do not call it [safe]."""
+        repo = self.make("merge-conflict")
+        self.g(repo, "merge", "--abort")
+        self.g(repo, "switch", "-q", "--detach")
+        sandbox.commit(repo, "x.py", "x = 1\n", "On no branch")
+        sandbox.git(repo, "merge", "feature", check=False)
+        self.assertEqual(self.ids(repo), ["merge"])
+        self.run_option(repo, self.get(repo, "merge"), "abort")
+        self.assertIn("detached-head", self.ids(repo))
+
+    def test_no_hard_reset_to_a_lost_commit_during_a_merge(self):
+        repo = self.make("merge-conflict")
+        self.g(repo, "merge", "--abort")
+        sandbox.commit(repo, "x.py", "x = 1\n", "Lost")
+        self.assertNotIn("lost-commits", self.ids(repo))
+        self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+        self.assertEqual([o.key for o in self.get(repo, "lost-commits").options], ["rescue", "reset-to"])
+        sandbox.git(repo, "merge", "feature", check=False)
+        self.assertEqual([o.key for o in self.get(repo, "lost-commits").options], ["rescue"])
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")

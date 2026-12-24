@@ -6,6 +6,7 @@ when pasted as-is; tests/test_fixes.py runs them against real repositories.
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import shlex
 from typing import List
@@ -80,18 +81,20 @@ def ago(seconds: float) -> str:
 
 
 # ---------------------------------------------------------------- stuck
-def index_lock(r: Repo) -> List[Finding]:
-    if not r.exists("index.lock"):
+def leftover_lock(r: Repo) -> List[Finding]:
+    ref = r.g("symbolic-ref", "-q", "HEAD")
+    paths = [r.display_path(n + ".lock") for n in ("index", "HEAD", "config", "packed-refs", ref) if n]
+    found = [p for p in paths if os.path.exists(os.path.join(r.cwd, p))]
+    if not found:
         return []
-    p = r.display_path("index.lock")
     remove = "Remove-Item -LiteralPath " if os.name == "nt" else "rm "
     return [Finding(
         "index-lock", STUCK, "A leftover lock file is blocking git",
-        "git says \"Unable to create '.../index.lock': File exists\" when a lock file is left behind, "
+        "git says \"Unable to create '.../%s': File exists\" when a lock file is left behind, "
         "usually after a crash or a killed git command. If no other git command or editor is "
-        "running in this repository right now, the file is safe to delete.",
+        "running in this repository right now, the file is safe to delete." % posixpath.basename(found[0].replace("\\", "/")),
         [Option("remove-lock", "Delete the stale lock file", SAFE,
-                [Step(remove + q(p), "only do this when no other git process is running")])],
+                [Step(remove + q(p), "only do this when no other git process is running") for p in found])],
     )]
 
 
@@ -267,7 +270,7 @@ def unresolved(r: Repo) -> List[Finding]:
 
 
 def detached_head(r: Repo) -> List[Finding]:
-    if r.branch is not None or not r.head or r.operation in ("rebase", "bisect", "am"):
+    if r.branch is not None or not r.head or r.operation:  # git refuses to switch until the operation is finished
         return []
     unique = int(r.g("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes") or 0)
     prev = None
@@ -320,7 +323,7 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
                        [Step("git show --stat " + s7, "optional: check it is the work you want"),
                         Step("git branch rescued-" + s7 + " " + s7, "now a branch points to it again")])]
         # only when nothing on the current branch would be left behind
-        if r.is_ancestor("HEAD", t["sha"]):
+        if r.is_ancestor("HEAD", t["sha"]) and not r.operation:
             opts.append(Option("reset-to", "Or move your CURRENT branch to it", LOSES,
                                in_the_way(r, t["sha"]) + [Step("git reset --hard " + s7, HARD_NOTE)]))
         out.append(Finding(
@@ -583,7 +586,7 @@ def dangling_stashes(r: Repo) -> List[Finding]:
 
 def diagnose(r: Repo, deep: bool = False, max_age_days: int = 30, include_copies: bool = False) -> List[Finding]:
     found: List[Finding] = []
-    found += index_lock(r)
+    found += leftover_lock(r)
     found += in_progress(r)
     conflict = stash_conflict(r) or unresolved(r)
     found += conflict

@@ -7,7 +7,7 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 
 | id | severity | trigger (read from) | options offered |
 |---|---|---|---|
-| `index-lock` | STUCK | `.git/index.lock` exists | delete it (safe if no git process is running) |
+| `index-lock` | STUCK | `index.lock`, `HEAD.lock`, `config.lock`, `packed-refs.lock` or the lock of the current branch exists in `.git` | delete it (safe if no git process is running) |
 | `rebase` | STUCK | `rebase-merge/` or `rebase-apply/` in the git dir | continue, skip, abort. Step number from `msgnum`/`end`. |
 | `merge` | STUCK | `MERGE_HEAD` | finish (resolve, `git add`, `git commit`), abort |
 | `cherry-pick` | STUCK | `CHERRY_PICK_HEAD`, or `pick` in `sequencer/todo` | continue (or skip, when nothing is left to commit), abort |

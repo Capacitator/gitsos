@@ -68,6 +68,13 @@ class Subfolder(helpers.SandboxCase):
         self.assertEqual(Repo(repo).status["untracked"], ["src/"])
         self.assertEqual(Repo(os.path.join(repo, "src")).status["untracked"], ["./"])
 
+    def test_diff_relative_does_not_hide_conflicts(self):
+        repo = self.make("merge-conflict")
+        sub = os.path.join(repo, "sub")
+        os.mkdir(sub)
+        self.g(repo, "config", "diff.relative", "true")
+        self.assertEqual(Repo(sub).conflicted_files(), ["../app.py"])
+
 
 if __name__ == "__main__":
     unittest.main()
