@@ -35,10 +35,29 @@ class CommandLine(unittest.TestCase):
     def test_colour_only_where_it_shows(self):
         for tty, name, windows, no_color, want in ((True, "posix", None, "", True), (True, "posix", None, "1", False), (False, "posix", None, "", False),
                                                    (True, "nt", True, "", True), (True, "nt", False, "", False)):
-            with self.subTest(tty=tty, name=name, windows=windows, no_color=no_color), mock.patch.dict(os.environ, NO_COLOR=no_color), \
+            with self.subTest(tty=tty, name=name, windows=windows, no_color=no_color), mock.patch.dict(os.environ, NO_COLOR=no_color, TERM="xterm"), \
                     mock.patch.object(cli.sys, "stdout", mock.Mock(isatty=lambda: tty)), mock.patch.object(cli.os, "name", name), \
                     mock.patch.object(cli, "_windows_colour", lambda: windows):
-                self.assertEqual(cli._wants_colour(), want)
+                self.assertEqual(cli._colour("auto"), want)
+
+    def test_always_asks_an_old_windows_console_for_colour(self):
+        with mock.patch.object(cli.os, "name", "nt"), mock.patch.object(cli, "_windows_colour", return_value=False) as asked:
+            self.assertTrue(cli._colour("always"))
+            self.assertFalse(cli._colour("never"))
+        asked.assert_called_once_with()
+
+    def test_list_for_a_reader_that_stops_early(self):
+        p = subprocess.Popen([sys.executable, "-m", "gitsos", "--sandbox", "list"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p.stdout.close()
+        self.assertEqual((p.stderr.read(), p.wait()), (b"", 0))
+        p.stderr.close()
+
+    @unittest.skipUnless(os.path.exists("/dev/full"), "Linux only")
+    def test_output_that_goes_nowhere(self):
+        run = lambda sh: subprocess.run(["sh", "-c", "exec '%s' -m gitsos '%s' %s" % (sys.executable, self.d, sh)], cwd=ROOT, stderr=subprocess.PIPE)
+        self.assertEqual((run(">&-").returncode, run(">&-").stderr), (1, b""))
+        full = run(">/dev/full")
+        self.assertEqual((full.returncode, full.stderr), (2, b"gitsos: cannot write the output: No space left on device\n"))
 
     def test_windows_console_without_colour(self):
         self.assertIn(cli._windows_colour(), (True, False))  # must not fail, also not without a console

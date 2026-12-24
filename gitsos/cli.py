@@ -25,8 +25,13 @@ def _windows_colour() -> bool:
         return False
 
 
-def _wants_colour() -> bool:
-    return sys.stdout.isatty() and not os.environ.get("NO_COLOR") and (os.name != "nt" or _windows_colour())
+def _colour(when: str) -> bool:
+    if when == "always":
+        if os.name == "nt":
+            _windows_colour()  # and also print the codes when the output is not a console
+        return True
+    return when == "auto" and sys.stdout.isatty() and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb" \
+        and (os.name != "nt" or _windows_colour())
 
 
 def _show(text: str) -> None:
@@ -34,13 +39,16 @@ def _show(text: str) -> None:
         sys.stdout.write(text)
         sys.stdout.flush()
     except OSError as e:
-        if e.errno not in (errno.EPIPE, errno.EINVAL):
-            raise
         # `... | head` has seen enough. Without this line, Python complains about it again when it ends.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        if e.errno not in (errno.EPIPE, errno.EINVAL):
+            print("gitsos: cannot write the output: %s" % e.strerror, file=sys.stderr)
+            raise SystemExit(2)
 
 
 def main(argv=None) -> int:
+    if sys.stdout is None:  # `gitsos >&-`
+        sys.stdout = open(os.devnull, "w")
     try:
         return _main(argv)
     except KeyboardInterrupt:
@@ -74,17 +82,16 @@ def _main(argv) -> int:
 
     if a.sandbox:
         if a.sandbox == "list":
-            for name, desc in sandbox.DESCRIPTIONS.items():
-                print("%-20s %s" % (name, desc))
+            _show("".join("%-20s %s\n" % row for row in sandbox.DESCRIPTIONS.items()))
             return 0
         if a.sandbox not in sandbox.SCENARIOS:
             print("unknown sandbox '%s'; try: gitsos --sandbox list" % a.sandbox, file=sys.stderr)
             return 2
         dest = tempfile.mkdtemp(prefix="gitsos-sandbox-")
         a.path = sandbox.build(a.sandbox, dest)
-        print("Created a throwaway repository: %s\n(it lives in a temp folder; delete it when you are done)\n" % a.path)
+        _show("Created a throwaway repository: %s\n(it lives in a temp folder; delete it when you are done)\n\n" % a.path)
 
-    color = a.color == "always" or a.color == "auto" and _wants_colour()
+    color = _colour(a.color)
     try:
         repo = Repo(a.path)
         findings = diagnose(repo, deep=a.deep, max_age_days=a.days, include_copies=a.include_copies)
