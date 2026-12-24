@@ -1,6 +1,7 @@
 """Reads the current state of a repository. Never writes."""
 from __future__ import annotations
 
+import functools
 import os
 import posixpath
 import time
@@ -54,6 +55,7 @@ class Repo:
         self._reflog: Optional[List[ReflogEntry]] = None
         self._status: Optional[Dict[str, List[str]]] = None
         self._both = set()
+        self._lost: Dict[str, List[str]] = {}  # commits that nothing can reach, and their parents
 
     # -- helpers ---------------------------------------------------------
     def g(self, *args) -> Optional[str]:
@@ -347,7 +349,7 @@ class Repo:
     def reflog(self) -> List[ReflogEntry]:
         if self._reflog is None:
             rc, out, _ = run(
-                self.cwd, "reflog", "--date=unix", "-n", "400",
+                self.cwd, "reflog", "--date=unix", "-n", "5000",
                 "--format=%H%x1f%gd%x1f%gs%x1f%s", "HEAD",
             )
             entries = []
@@ -377,9 +379,6 @@ class Repo:
             if self.g("rev-parse", "-q", "--verify", sha[:n] + "^{commit}") == sha:
                 return sha[:n]
         return sha
-
-    def subject(self, sha: str) -> str:
-        return self.g("log", "-1", "--format=%s", sha) or ""
 
     def reachable_subjects(self, n: int = 300) -> set:
         """(subject, author and date) and (subject, first parent) of recent commits. A subject alone, such as "wip"
@@ -516,11 +515,28 @@ class Repo:
                 cands.append(e.sha)
         if not cands:
             return []
-        rc, out, _ = run(self.cwd, "rev-list", *cands, "--not", "--all")
+        rc, out, _ = run(self.cwd, "rev-list", "--parents", "--stdin", "--not", "--all", stdin="\n".join(cands) + "\n")
         if rc != 0:
             return []
-        unreachable = set(out.split())
-        tips = [c for c in cands if c in unreachable]
+        graph = self._lost = {ln.split()[0]: ln.split()[1:] for ln in out.splitlines()}
+
+        @functools.lru_cache(maxsize=None)
+        def back(sha):
+            """The commit and all that came before it, as far as nothing else can reach them."""
+            got, new = set(), [sha]
+            while new:
+                s = new.pop()
+                if s in graph and s not in got:
+                    got.add(s)
+                    new += graph[s]
+            return got
+
+        tips = [c for c in cands if c in graph]
+        if not tips:
+            return []
+        rc, out, _ = run(self.cwd, "log", "--no-show-signature", "--no-walk", "--stdin", "--format=%H%x1f" + ORIGIN + "%x1f%s",
+                         stdin="\n".join(tips) + "\n")
+        about = {f[0]: f[1:] for f in (ln.split("\x1f", 6) for ln in out.split("\n")) if len(f) == 7}
         copies = self.reachable_subjects()
         siblings, origins = self.reachable_parents(), self.reachable_origins()
         amended = {old.sha for new, old in zip(log, log[1:]) if new.action.startswith("commit (amend)")}
@@ -528,22 +544,21 @@ class Repo:
         res = []
         skipped, squashed = [], []
         for t in tips:
-            if any(self.is_ancestor(t, r["sha"]) for r in res):
+            if any(t in back(r["sha"]) for r in res):
                 continue
-            if any(self.is_ancestor(t, s) for s in squashed):
+            if any(t in back(s) for s in squashed):
                 continue  # an earlier commit of a branch that was squash-merged
             if not include_copies and t in amended:
                 continue  # the new version is on a branch, or is a tip of its own
-            subj = self.subject(t)
-            parents, tree, who = ((self.g("log", "-1", "--format=" + ORIGIN, t) or "").split("\x1f", 2) + ["", ""])[:3]
-            parents = parents.split()
+            parents, tree, *who, subj = about.get(t, [""] * 6)
+            parents, who = parents.split(), "\x1f".join(who)
             if not include_copies and ((subj, who) in copies or (subj, (parents + [""])[0]) in copies):
                 skipped.append(t)
                 continue  # almost always the old copy of a rebased or amended commit
             idx = next(i for i, e in enumerate(log) if e.sha == t)
             moved_by = log[idx - 1].action if idx > 0 else ""
-            n = self.g("rev-list", "--count", t, "--not", "--all")
-            if not include_copies and int(n or 1) == 1 and parents:
+            n = len(back(t))
+            if not include_copies and n == 1 and parents:
                 # A sibling alone proves nothing: other work can start from the same parent.
                 if (parents[0], who) in origins or (parents[0], tree) in origins:
                     continue  # amended, reworded in a rebase, or committed again
@@ -551,13 +566,13 @@ class Repo:
                     continue  # a merge that was undone; both sides still exist
             if not include_copies:
                 # the branch may have ended at a later commit that was skipped above as a copy
-                ends = [t] + [s for s in skipped if self.is_ancestor(t, s)]
+                ends = [t] + [s for s in skipped if t in back(s)]
                 end = next((s for s in ends if self._changes_in_head(s, head) or self.squashed_into(s)), None)
                 if end:
                     squashed.append(end)
                     continue
             res.append({
-                "sha": t, "subject": subj, "count": int(n or 1),
+                "sha": t, "subject": subj, "count": n,
                 "when": log[idx].ts, "moved_by": moved_by,
             })
             if len(res) >= limit:

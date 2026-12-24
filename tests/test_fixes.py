@@ -400,6 +400,13 @@ class Fixes(helpers.SandboxCase):
         self.g(repo, "pull", "-q", "--rebase", "origin", "main")
         self.assertNotIn("last-action", self.ids(repo))
 
+    def test_lost_commit_behind_a_long_rebase(self):
+        repo = self.make("reset-hard")
+        with open(os.path.join(repo, ".git", "logs", "HEAD"), "a", newline="\n") as f:
+            head = self.g(repo, "rev-parse", "HEAD")
+            f.write("%s %s A <a@b.c> %d +0000\trebase (pick): x\n" % (head, head, time.time()) * 1000)
+        self.assertIn("lost-commits", self.ids(repo))
+
     def test_local_upstream_is_not_called_the_server(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic", "--track", "main")
