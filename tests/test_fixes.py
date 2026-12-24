@@ -613,6 +613,7 @@ class Fixes(helpers.SandboxCase):
                 self.g(repo, "add", "-N", "new")
                 self.run_option(repo, self.get(repo, op), "abort")
                 self.assertNotIn(op, self.ids(repo))
+                self.assertEqual(read(os.path.join(repo, "new")), "NEW\n")
 
     def test_a_copy_hides_a_lost_commit_only_when_nothing_is_missing_in_it(self):
         clock = [time.time() - 5000]

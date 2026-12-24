@@ -159,11 +159,13 @@ def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
 
 def stage_first(r: Repo) -> List[Step]:
     """git does not go back while a file is staged and edited again."""
-    twice = [f for f in r.status["staged"] if f in r.status["modified"]] + r.promised
+    twice = [f for f in r.status["staged"] if f in r.status["modified"]]
     return [Step("git add -- " + b, "you edited %s after git had changed it, and git will not go back while it is not staged. "
                                     "Copy it somewhere else first if you want to keep that edit"
                                     % ("it" if len(twice) == 1 else "these files") if i == 0 else "")
-            for i, b in enumerate(batches(twice))]
+            for i, b in enumerate(batches(twice))] + [
+        # not `git add`: going back would delete the file then, and git has no other copy
+        Step("git rm -q --cached -- " + b, "git will not go back after `git add -N`; this forgets that, and leaves the file") for b in batches(r.promised)]
 
 
 def in_progress(r: Repo) -> List[Finding]:
@@ -441,7 +443,7 @@ def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
 
 
 def newer(r: Repo) -> str:
-    return "; also overwrites a file that .gitignore lists if the server got one of that name after your last `git fetch`" if r.has_ignored else ""
+    return "; the pull also overwrites a file that .gitignore lists if the server got one of that name after your last `git fetch`" if r.has_ignored else ""
 
 
 def pulls(r: Repo, note: str = "", more: str = ""):
