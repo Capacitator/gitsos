@@ -148,6 +148,21 @@ class Repo:
             mine.remove(new)
         return up
 
+    def pushed_and_removed(self) -> List[str]:
+        """Subjects of the commits that only the server has, when it is certain that you pushed them from here yourself,
+        from this branch, and made all of them: a squash or a dropped commit after a push. Else []."""
+        up, me = self.g("rev-parse", "-q", "--verify", "@{u}"), self.g("log", "-1", "--format=%ce")
+        full = self.g("symbolic-ref", "-q", "HEAD")
+        if not up or not full:
+            return []
+        # a fetch that finds something new on the server adds an entry of its own on top
+        if self.g("reflog", "-n", "1", "--format=%H %gs", self.upstream_ref) != up + " update by push":
+            return []
+        if up not in (self.g("reflog", "--format=%H", full) or "").split():
+            return []
+        rows = [ln.split("\x1f", 1) for ln in (self.g("log", "--no-show-signature", "--format=%ce%x1f%s", "HEAD..@{u}") or "").split("\n")]
+        return [row[1] for row in rows] if all(len(row) == 2 and row[0] == me for row in rows) else []
+
     @property
     def remotes(self) -> List[str]:
         return (self.g("remote") or "").split()

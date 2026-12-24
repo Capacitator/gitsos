@@ -313,6 +313,44 @@ class Fixes(helpers.SandboxCase):
             f = self.findings(self.make(name))[0]
             self.assertNotIn("no such lines", "".join(s.note for o in f.options for s in o.steps))
 
+    def pushed_work(self):
+        """A branch with two commits that you pushed yourself."""
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "search")
+        sandbox.commit(repo, "search.py", "RESULTS = []\n", "Start search")
+        sandbox.commit(repo, "key.txt", "secret\n", "Add key by accident")
+        self.g(repo, "push", "-q", "-u", "origin", "search")
+        return repo
+
+    def test_squash_after_push(self):
+        repo = self.pushed_work()
+        self.g(repo, "reset", "-q", "--soft", "HEAD~2")
+        self.g(repo, "commit", "-q", "-m", "Search feature")
+        f = self.get(repo, "diverged")
+        self.assertIn("You pushed 'Add key by accident', 'Start search' yourself", f.why)
+        self.run_option(repo, f, "force")
+        self.assertEqual(self.g(repo, "log", "--format=%s", "origin/main..origin/search"), "Search feature")
+
+    def test_removed_commit_does_not_hide_work_of_others(self):
+        repo = self.pushed_work()
+        mate = sandbox.other_clone(self.dest, os.path.join(self.dest, "origin.git"))
+        self.g(mate, "switch", "-q", "search")
+        with mock.patch.dict(sandbox.IDENT, GIT_AUTHOR_EMAIL="mate@example.com", GIT_COMMITTER_EMAIL="mate@example.com"):
+            sandbox.commit(mate, "docs.md", "# docs\n", "Add docs")
+        for pushed_by_me in (False, True):
+            with self.subTest(pushed_by_me):
+                self.g(mate, "push", "-q")
+                if pushed_by_me:  # their commit was in what you pushed
+                    self.g(repo, "reset", "-q", "--hard", "origin/search")
+                    sandbox.commit(repo, "more.py", "x = 1\n", "More")
+                    self.g(repo, "push", "-q")
+                    self.g(repo, "reset", "-q", "--hard", "HEAD~3")
+                else:
+                    self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+                sandbox.commit(repo, "x.py", "x = 1\n", "Something else")
+                self.g(repo, "fetch", "-q")
+                self.assertEqual([o.key for o in self.get(repo, "diverged").options], ["rebase", "merge"])
+
     def test_never_offers_to_overwrite_main_from_a_feature_branch(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "fix", "origin/main")

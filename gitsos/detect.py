@@ -371,15 +371,21 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
         )]
     move = in_the_way(r, "@{u}") if behind else []
     if ahead and behind:
+        gone = r.pushed_and_removed() if dest else []
+        mine, last = "", []
+        if gone:
+            mine = (" You pushed %s yourself, from this branch. If you squashed or removed that on purpose, A and B bring it back."
+                    % (", ".join("'%s'" % s[:50] for s in gone[:3]) + (" and %d more" % (len(gone) - 3) if len(gone) > 3 else "")))
+            last = [replace_on_server(r, dest, r.g("rev-parse", "@{u}"), "Or, only if you removed them on purpose: take them off the server")]
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
             "You have %d commit%s that the server doesn't, and the server has %d that you don't. "
             "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
-            "%d commit%s from the server." % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s"),
+            "%d commit%s from the server.%s" % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s", mine),
             [Option("rebase", "Put your commits on top of the server's (straight history)", LOSES if move else HISTORY,
                     move + [Step("git pull --rebase", "then `git push`")]),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
-                    move + [Step("git pull --no-rebase", "then `git push`")])],
+                    move + [Step("git pull --no-rebase", "then `git push`")])] + last,
         )]
     if behind:
         return [Finding(
