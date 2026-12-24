@@ -447,17 +447,14 @@ def newer(r: Repo) -> str:
 
 def pulls(r: Repo, note: str = "", more: str = ""):
     """The commands for `git pull` as a rebase and as a merge, in a form that also works with your edits and settings."""
-    dirty = r.status["staged"] or r.status["modified"]
-    # `git add` and then another edit: --autostash and a plain `stash pop` forget the version that is staged
-    differ = set(r.status["staged"]) & set(r.status["modified"])
-    stash = Step("git stash", "%s; `git stash pop --index` brings everything back when the pull is done" % (
-        "you edited a file again after `git add`, and this keeps both versions" if differ else
-        "a merge does not start while something is staged"))
-    rebase = [stash] if differ else []
-    rebase.append(Step("git pull --rebase" + (" --autostash" if dirty and not differ else ""), note))
-    merge = [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else "") + more, note)]
-    if r.status["staged"]:
-        merge.insert(0, stash)
+    dirty, staged = r.status["modified"] or r.status["staged"], r.status["staged"] or r.promised
+    # not --autostash when something is staged: it forgets the staged version of a file that was edited again, or that a
+    # file is executable, and after `git rm --cached` it stops halfway, in a rebase that only `git rebase --quit` can end
+    stash = [Step("git add -- " + b, "git cannot stash a file after `git add -N`") for b in batches(r.promised)] + [
+        Step("git stash", "a pull does not start, or forgets what is staged, while something is; `git stash pop --index` "
+                          "brings everything back when the pull is done")] if staged else []
+    rebase = stash + [Step("git pull --rebase" + (" --autostash" if dirty and not staged else ""), note)]
+    merge = stash + [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else "") + more, note)]
     return rebase, merge
 
 

@@ -504,7 +504,7 @@ class Fixes(helpers.SandboxCase):
                         if staged:
                             self.g(repo, "add", name)
                         self.run_option(repo, self.get(repo, "diverged"), option)
-                        if staged and option == "merge":
+                        if staged:
                             self.g(repo, "stash", "pop", "-q", "--index")
                         self.assertIn("# edit", read(os.path.join(repo, name)))
                         self.assertNotIn("diverged", self.ids(repo))
@@ -522,6 +522,22 @@ class Fixes(helpers.SandboxCase):
                 self.g(repo, "stash", "pop", "-q", "--index")
                 self.assertIn("# staged", self.g(repo, "show", ":" + name))
                 self.assertIn("# in the folder", read(os.path.join(repo, name)))
+
+    def test_pull_after_rm_cached_add_n_and_chmod(self):
+        for option in ("rebase", "merge"):
+            for change in (["rm", "-q", "--cached", "%s"], ["add", "-N", "new"], ["update-index", "--chmod=+x", "%s"]):
+                with self.subTest(option=option, change=change):
+                    repo = self.make("diverged")
+                    self.g(repo, "config", "core.fileMode", "false")
+                    name = self.g(repo, "ls-files").split("\n")[0]
+                    sandbox.write(repo, "new", "NEW\n")
+                    self.g(repo, *[c.replace("%s", name) for c in change])
+                    before = self.g(repo, "ls-files", "-s", "--", name)
+                    self.run_option(repo, self.get(repo, "diverged"), option)
+                    self.assertNotIn("rebase", self.ids(repo))
+                    self.g(repo, "stash", "pop", "-q", "--index")
+                    self.assertEqual(self.g(repo, "ls-files", "-s", "--", name), before)
+                    self.assertEqual(read(os.path.join(repo, "new")), "NEW\n")
 
     def test_pull_with_a_folder_where_a_file_was(self):
         repo = self.make("diverged")
