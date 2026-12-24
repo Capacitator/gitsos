@@ -189,11 +189,13 @@ def in_progress(r: Repo) -> List[Finding]:
                          Option("abort", "Give up", LOSES, [Step("git am --abort", fixed)])])]
 
     if op == "bisect":
+        start = r.read("BISECT_START") or "HEAD"  # a branch, or an id
+        move = in_the_way(r, "refs/heads/" + start) or in_the_way(r, start)
         return [Finding("bisect", STUCK, "You are in the middle of a git bisect",
                         "`git bisect` checks out old commits to hunt for a bug, so your files look "
                         "like an older version of the project until you leave bisect mode.",
-                        [Option("reset", "Leave bisect and return to your branch", SAFE,
-                                [Step("git bisect reset", "your branch and files come back")])])]
+                        [Option("reset", "Leave bisect and return to your branch", LOSES if move else SAFE,
+                                move + [Step("git bisect reset", "your branch and files come back")])])]
     return []
 
 
@@ -296,7 +298,7 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
         # only when nothing on the current branch would be left behind
         if r.is_ancestor("HEAD", t["sha"]):
             opts.append(Option("reset-to", "Or move your CURRENT branch to it", LOSES,
-                               [Step("git reset --hard " + s7, HARD_NOTE)]))
+                               in_the_way(r, t["sha"]) + [Step("git reset --hard " + s7, HARD_NOTE)]))
         out.append(Finding(
             "lost-commits", CAREFUL,
             "%d commit%s that no branch points to: '%s'" % (n, "" if n == 1 else "s", t["subject"][:50]),
@@ -332,7 +334,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
                           "stops if the server has anything newer than %s; plain `--force` would delete it"
                           % lease.split(":")[1])]),
              Option("server", "Or drop your new version and go back to what the server has", LOSES,
-                    [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE)])],
+                    in_the_way(r, "@{u}") + [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE)])],
         )]
     move = in_the_way(r, "@{u}") if behind else []
     if ahead and behind:
@@ -480,7 +482,7 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     elif a.startswith("reset:") and not have_lost and prev != e.sha:  # the same commit: e.g. `git stash`
         what = "ran git reset"
         opts = [Option("undo", "Move the branch back to where it was before", LOSES,
-                       [Step("git reset --hard " + p7, HARD_NOTE)])]
+                       in_the_way(r, prev) + [Step("git reset --hard " + p7, HARD_NOTE)])]
     if not opts:
         return []
     return [Finding("last-action", TIP, "Your last git action (%s): you %s" % (ago(r.now - e.ts), what),
@@ -511,11 +513,12 @@ def dangling_stashes(r: Repo) -> List[Finding]:
     found.sort(reverse=True)
     out_f = []
     for ts, sha, s in found[:3]:
+        move = in_the_way(r, sha)
         out_f.append(Finding(
             "dropped-stash", CAREFUL, "A dropped stash can still be recovered: '%s'" % s[:50],
             "Stash %s (%s) was dropped or cleared but git has not cleaned it up yet." % (r.short(sha), ago(r.now - ts)),
-            [Option("apply", "Apply it to your working folder", SAFE,
-                    [Step("git stash apply " + sha, "or `git stash store -m recovered " + sha + "` to put it back in the list")])]))
+            [Option("apply", "Apply it to your working folder", LOSES if move else SAFE,
+                    move + [Step("git stash apply " + sha, "or `git stash store -m recovered " + sha + "` to put it back in the list")])]))
     return out_f
 
 

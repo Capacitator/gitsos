@@ -224,6 +224,12 @@ class Fixes(helpers.SandboxCase):
 
     def test_other_commands_that_overwrite_an_ignored_file_say_so(self):
         """These have no option to stop, so the label must not be [safe] and the file must be named."""
+        def bisect(repo):
+            self.ignored_file(repo)
+            os.remove(os.path.join(repo, ".env"))
+            self.g(repo, "switch", "-q", "team")
+            self.g(repo, "bisect", "start", "HEAD", "HEAD~2")
+
         def pull(repo):
             self.ignored_file(repo)
             self.g(repo, "push", "-q", "origin", "team:main")
@@ -232,15 +238,29 @@ class Fixes(helpers.SandboxCase):
             pull(repo)
             sandbox.commit(repo, "new.py", "x = 1\n", "Work of my own")
 
-        for setup, fid, key in ((pull, "behind", "pull"), (diverged, "diverged", "merge"),
-                                (diverged, "diverged", "rebase")):
+        def stash(repo):
+            sandbox.write(repo, ".env", "TEAM\n")
+            self.g(repo, "add", ".env")
+            self.g(repo, "stash")
+            self.g(repo, "stash", "drop")
+            sandbox.commit(repo, ".gitignore", ".env\n", "Ignore .env")
+
+        def reset(repo):
+            self.ignored_file(repo)
+            self.g(repo, "merge", "-q", "team")
+            self.g(repo, "branch", "-D", "team")
+            self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+
+        for setup, fid, key in ((bisect, "bisect", "reset"), (pull, "behind", "pull"), (diverged, "diverged", "merge"),
+                                (diverged, "diverged", "rebase"), (stash, "dropped-stash", "apply"),
+                                (reset, "lost-commits", "reset-to")):
             with self.subTest(fid, key=key):
                 repo = self.make("clean")
                 setup(repo)
                 if os.path.exists(os.path.join(repo, ".env")):
                     os.remove(os.path.join(repo, ".env"))
                 quiet = next(o for o in self.get(repo, fid, deep=True).options if o.key == key)
-                self.assertNotEqual(quiet.risk, LOSES)
+                self.assertEqual(quiet.risk == LOSES, key == "reset-to")  # that one always has the label
                 self.assertTrue(quiet.steps[0].cmd)
                 sandbox.write(repo, ".env", "MY SECRET\n")
                 f = self.get(repo, fid, deep=True)
@@ -249,6 +269,13 @@ class Fixes(helpers.SandboxCase):
                 self.assertIn(".env", o.steps[0].note)
                 self.run_option(repo, f, key)
                 self.assertEqual(read(os.path.join(repo, ".env")), "TEAM\n")  # so the warning is true
+
+    def test_a_branch_name_from_a_file_is_not_an_option(self):
+        repo = self.make("bisect")
+        with open(os.path.join(repo, ".git", "BISECT_START"), "w") as f:
+            f.write("--output=written")
+        self.get(repo, "bisect")
+        self.assertFalse(os.path.exists(os.path.join(repo, "written")))
 
     def test_leave_bisect(self):
         repo = self.make("bisect")
