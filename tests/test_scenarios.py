@@ -370,6 +370,22 @@ class Diagnosis(helpers.SandboxCase):
         self.g(repo, "switch", "-q", "main")
         self.assertNotIn("lost-commits", self.ids(repo))
 
+    def test_many_squash_merged_branches_are_quiet_and_cheap(self):
+        repo = self.make("clean")
+        for i in range(5):
+            self.g(repo, "switch", "-qc", "topic%d" % i)
+            for j in range(2):
+                sandbox.commit(repo, "t%d_%d.py" % (i, j), "x%d\n" % i, "Step %d %d" % (i, j))
+            self.g(repo, "switch", "-q", "main")
+            self.g(repo, "merge", "-q", "--squash", "topic%d" % i)
+            self.g(repo, "commit", "-qm", "Topic %d" % i)
+            self.g(repo, "branch", "-qD", "topic%d" % i)
+            sandbox.commit(repo, "t%d_0.py" % i, "later\n", "Later %d" % i)
+        with mock.patch("gitsos.repo.run", side_effect=git.run) as calls:
+            self.assertEqual(Repo(repo).lost_tips(), [])
+        logs = [c for c in calls.call_args_list if "log" in c.args and "--name-only" in c.args]
+        self.assertEqual(len(logs), 1)
+
     def test_undone_merge_is_quiet(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "feature")

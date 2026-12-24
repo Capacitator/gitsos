@@ -549,6 +549,7 @@ class Repo:
             return None
         return [(f, start + sum(d for g, s, d in moves[1] if g == f and s < start)) for f, start, _ in hunks]
 
+    @functools.cached_property
     def _main_tips(self) -> List[str]:
         """Where a squash merge would land: the current branch, its upstream and the default branches."""
         names = ["HEAD", "@{u}", "refs/heads/main", "refs/heads/master"]
@@ -568,21 +569,21 @@ class Repo:
             tip = self._lost[tip][0]
         return (self._g("merge-base", "--all", tip, main) or "").split()
 
-    def squashed_into(self, tip: str, max_commits: int = 500) -> Optional[str]:
+    def squashed_into(self, tip: str, max_commits: int = 2000) -> Optional[str]:
         """The commit on a main branch that contains ALL the changes of the branch that ended at `tip`, or None.
 
         Only an exact match counts: hiding work that is really lost is worse than a false alarm.
         """
-        for main in self._main_tips():
+        for main in self._main_tips:
             fork = (self._forks(tip, main) + [""])[0]
             if not fork or fork in (tip, main):
                 continue
-            rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", fork, tip, "--")
-            files = set(out.splitlines())
-            if rc != 0 or not files:
+            files = {ln.partition("\t")[2] for ln in self._raw_changes(fork, tip)}
+            if not files:
                 continue
+            # the same list for every lost branch, so git only has to read it once
             out = self._g("log", *DIFF_OPTS, "--no-show-signature", "--no-merges", "--name-only",
-                          "-n", str(max_commits), "--format=%x1e%H", fork + ".." + main, "--") or ""
+                          "-n", str(max_commits), "--format=%x1e%H", main, "--") or ""
             want = None
             for entry in out.split("\x1e")[1:]:
                 sha, _, names = entry.partition("\n")
@@ -592,10 +593,12 @@ class Repo:
                 got = self._patch(sha + "^", sha)
                 # equal text can still be an edit to another copy of the same lines, so the place must match too
                 if want and got and want[0] == got[0] and \
-                        [h[:2] for h in got[1]] == self._shifted(want[1], fork, sha + "^", files):
+                        [h[:2] for h in got[1]] == self._shifted(want[1], fork, sha + "^", files) and \
+                        not self.is_ancestor(sha, fork):  # done before, and undone since
                     return sha
         return None
 
+    @functools.lru_cache(maxsize=None)
     def _raw_changes(self, base: str, tip: str) -> set[str]:
         # Compare quoted paths, file modes and complete object IDs, not patch
         # text or rename guesses. Do not compare output with decoding loss.
