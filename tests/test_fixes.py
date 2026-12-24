@@ -136,6 +136,57 @@ class Fixes(helpers.SandboxCase):
                 self.assertEqual(os.path.exists(os.path.join(repo, "more.py")), op == "cherry-pick")
                 self.assertNotIn(op, self.ids(repo))
 
+    def test_a_pick_that_git_never_tried_is_named(self):
+        for op in ("cherry-pick", "revert"):
+            with self.subTest(op):
+                repo = self.make("clean")
+                self.g(repo, "switch", "-q", "-c", "feature")
+                for name in ("one.py", "two.py", "three.py"):
+                    sandbox.commit(repo, name, "x\n", "Add " + name)
+                if op == "cherry-pick":
+                    self.g(repo, "switch", "-q", "main")
+                sha, start = self.g(repo, "rev-parse", "--short", "feature~1"), self.g(repo, "rev-parse", "feature~3")
+                sandbox.write(repo, "two.py", "my edit\n")  # in the way, so git stops before the second commit
+                sandbox.git(repo, op, "--no-edit", "feature~2", "feature~1", "feature", check=False)
+                f = self.get(repo, op)
+                self.assertIn(sha + " 'Add two.py'", f.why)
+                self.assertIn("1 other still to do", f.why)
+                hint = next(s.note for s in f.options[0].steps if s.cmd is None)
+                self.assertIn("`git %s %s`" % (op, sha), hint)
+                self.g(repo, "stash", "-q", "-u")
+                self.g(repo, *(["-c", "core.editor=true"] + hint.split("`")[1].split()[1:]))
+                self.run_option(repo, f, "finish")
+                self.assertEqual(self.g(repo, "rev-list", "--count", start + "..HEAD"), "3" if op == "cherry-pick" else "6")
+                self.assertNotIn(op, self.ids(repo))
+
+    def test_go_on_while_something_is_staged(self):
+        repo = self.pick_two("cherry-pick")
+        sandbox.write(repo, "app.py", "both\n")
+        self.g(repo, "commit", "-q", "-a", "-m", "Resolved")
+        sandbox.write(repo, "new.py", "new\n")
+        self.g(repo, "add", "new.py")
+        steps = [s.cmd for s in self.get(repo, "cherry-pick").options[0].steps if s.cmd]
+        self.assertEqual(steps, ["git commit", "git cherry-pick --continue"])  # alone, git refuses the second one
+        self.g(repo, "commit", "-q", "-m", "Mine")
+        self.g(repo, *steps[1].split()[1:])
+        self.assertTrue(os.path.exists(os.path.join(repo, "more.py")))
+
+    def test_undo_a_merge_warns_about_an_ignored_file(self):
+        repo = self.make("clean")
+        sandbox.commit(repo, "conf", "old\n", "Add conf")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        self.g(repo, "rm", "-q", "conf")
+        sandbox.commit(repo, ".gitignore", "conf\n", "Ignore conf")
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, "merge", "-q", "--no-ff", "--no-edit", "feature")
+        self.assertEqual(self.get(repo, "last-action").options[0].risk, "rewrites history")
+        sandbox.write(repo, "conf", "my password\n")
+        o = self.get(repo, "last-action").options[0]
+        self.assertEqual(o.risk, "can lose uncommitted work")
+        self.assertIn("1 file in your folder can be overwritten", o.steps[0].note)
+        self.run_option(repo, self.get(repo, "last-action"), o.key)
+        self.assertEqual(read(os.path.join(repo, "conf")), "old\n")
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")

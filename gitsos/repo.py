@@ -53,7 +53,8 @@ class Repo:
     # -- helpers ---------------------------------------------------------
     def g(self, *args) -> Optional[str]:
         rc, out, _ = run(self.cwd, *args)
-        return out.strip() if rc == 0 else None
+        # not strip(): for Python \x1f is a space too, and then the first commit, with no parent, loses its empty field
+        return out.strip(" \t\r\n") if rc == 0 else None
 
     def ok(self, *args) -> bool:
         return run(self.cwd, *args)[0] == 0
@@ -241,6 +242,17 @@ class Repo:
         if self.exists("BISECT_LOG"):
             return "bisect"
         return None
+
+    def sequencer_stop(self):
+        """(id, subject, number of commits after it) of the commit where a cherry-pick or revert of several stopped."""
+        rows = [ln for ln in (self.read(os.path.join("sequencer", "todo")) or "").split("\n") if ln]
+        _, sha, subject = (rows[0].split(" ", 2) + ["", ""])[:3]
+        return sha, subject, len(rows) - 1
+
+    def removed_but_here(self, old: str) -> int:
+        """How many files of the commit `old` are not in HEAD but do exist in the folder."""
+        _, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", "--diff-filter=D", "-z", old, "HEAD", "--")
+        return sum(os.path.lexists(os.path.join(self.top, f)) for f in out.split("\0") if f)
 
     def rebase_progress(self):
         """(step, total, onto-branch, branch being rebased) or None."""

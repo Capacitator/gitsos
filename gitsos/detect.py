@@ -136,8 +136,15 @@ def in_progress(r: Repo) -> List[Finding]:
         finish = Option("finish", "Resolve and continue", SAFE, conflict_steps + [Step("git %s --continue" % op)])
         problem = "conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s") if files else "a problem"
         if not (r.exists("CHERRY_PICK_HEAD") or r.exists("REVERT_HEAD")):
-            problem = "a problem. That commit is dealt with (committed, or left out by a reset), but others are still waiting"
-            finish.label = "Go on with the other commits"
+            # committed, left out by a reset, never tried because a file was in the way, or `-n`: git keeps no note of which
+            sha, subject, more = r.sequencer_stop()
+            problem = ("a problem at %s '%s'. Git does not wait for that commit any more; %d other%s still to do"
+                       % (sha, subject[:50], more, "" if more == 1 else "s"))
+            finish.label = "Go on after that commit"
+            finish.steps[-1:] = [Step(None, "git now goes on after %s and does not try it again: if you want it and it is not on "
+                                            "your branch yet, run `git %s %s` first" % (sha, op, sha)), finish.steps[-1]]
+            if files or r.status["staged"]:
+                finish.steps.insert(-2, Step("git commit", "git does not go on while anything is staged"))
         elif not (files or r.status["staged"]):  # --skip leaves edits alone that are not staged
             problem = "a problem: nothing is staged, so there is nothing to commit. The change is probably on your branch already"
             finish = Option("finish", "Leave this commit out and continue", SAFE, [Step("git %s --skip" % op)])
@@ -414,9 +421,13 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     keep = "git reset --keep %s" % p7
     stops = "changes nothing if your uncommitted edits are in the way; staged files are no longer staged afterwards"
     differ = len(set(r.status["staged"]) & set(r.status["modified"]))
-    keep_risk = LOSES if differ else HISTORY
     if differ:
         stops += "; %d of them changed again after `git add`: the staged version is thrown away" % differ
+    back = r.removed_but_here(prev) if prev else 0
+    if back:
+        stops += ("; %d file%s in your folder can be overwritten by the old version: git protects untracked files, but not "
+                  "one that .gitignore lists" % (back, "" if back == 1 else "s"))
+    keep_risk = LOSES if differ or back else HISTORY
     if a.startswith("commit (amend)"):
         what = "amended the last commit"
         opts = [Option("undo", "Put the commit as it was before the amend back (the amended edits stay staged)", HISTORY,

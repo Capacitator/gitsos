@@ -265,6 +265,16 @@ class Diagnosis(helpers.SandboxCase):
         self.lose_one_commit(repo)  # main has a new commit, which is not in the lost work
         self.assertEqual([o.key for o in self.get(repo, "lost-commits").options], ["rescue"])
 
+    def test_the_old_first_commit_is_quiet_after_a_rebase_of_everything(self):
+        repo = self.make("clean")
+        self.g(repo, "remote", "remove", "origin")
+        self.g(repo, "switch", "-q", "--orphan", "new")
+        sandbox.commit(repo, "a.py", "a\n", "First")
+        sandbox.commit(repo, "b.py", "b\n", "Second")
+        old = self.g(repo, "rev-list", "HEAD").split()
+        self.g(repo, "rebase", "-q", "--root", "--signoff")
+        self.assertFalse({t["sha"] for t in Repo(repo).lost_tips()} & set(old))
+
     def test_replaced_commits_are_quiet_after_main_moves_on(self):
         # every way here gives the commit a new message, so the subject cannot be what hides it
         reword = {"GIT_SEQUENCE_EDITOR": "sed -i.bak 's/^pick/reword/'", "GIT_EDITOR": "echo Reworded >"}
