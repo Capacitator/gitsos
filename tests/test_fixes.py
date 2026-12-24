@@ -500,6 +500,37 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, f, "deepen")
         self.assertIn("both moved on", self.get(repo, "diverged").title)
 
+    def with_submodule(self):
+        lib, repo = self.make("clean"), self.make("clean")
+        self.g(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib")
+        self.g(repo, "commit", "-qm", "Add lib")
+        return repo, os.path.join(repo, "lib")
+
+    def test_detached_head_in_a_submodule_is_normal(self):
+        repo, lib = self.with_submodule()
+        self.g(lib, "switch", "-q", "--detach")
+        f = self.get(lib, "detached-head")
+        self.assertIn("normal", f.why)
+        self.assertEqual([o.key for o in f.options], ["branch"])
+
+    def test_conflict_about_the_commit_of_a_submodule(self):
+        repo, lib = self.with_submodule()
+        ids = []
+        for branch in ("theirs", "main"):
+            self.g(repo, "switch", "-q", *(["-c", branch] if branch != "main" else [branch]))
+            self.g(lib, "switch", "-q", "--detach", "main")
+            sandbox.commit(lib, "%s.py" % branch, "x\n", branch)
+            ids.append(self.g(lib, "rev-parse", "HEAD"))
+            self.g(repo, "commit", "-qam", branch)
+        sandbox.git(repo, "merge", "theirs", check=False)
+        f = self.get(repo, "merge")
+        first = f.options[0].steps[0].note
+        self.assertIn("%s and the other side %s" % (ids[1][:12], ids[0][:12]), first)
+        self.assertNotIn("<<<<", str(f.options))
+        self.g(lib, "merge", "-q", "--no-edit", ids[0])
+        self.run_option(repo, f, "finish")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD:lib"), self.g(lib, "rev-parse", "HEAD"))
+
     def test_branch_that_is_open_in_another_worktree(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-qc", "feat")
@@ -509,6 +540,14 @@ class Fixes(helpers.SandboxCase):
         text = str(self.get(repo, "detached-head"))
         self.assertIn("worktree", text)
         self.assertNotIn("git switch feat", text)
+
+    def test_sparse_checkout(self):
+        repo = self.make("merge-conflict")
+        self.assertNotIn("--sparse", str(self.get(repo, "merge")))
+        self.g(repo, "config", "core.sparseCheckout", "true")
+        f = self.get(repo, "merge")
+        self.assertIn("--sparse", f.options[0].steps[0].note)
+        self.assertIn("<<<<", str(f))
 
     def test_local_upstream_is_not_called_the_server(self):
         repo = self.make("clean")

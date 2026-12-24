@@ -258,6 +258,13 @@ class Repo:
         path = self.g("for-each-ref", "--format=%(worktreepath)", "--", ref) or ""
         return "" if not path or os.path.exists(path) and os.path.samefile(path, self.top) else path
 
+    @property
+    def submodule_conflicts(self) -> Dict[str, List[str]]:
+        """Conflicted submodules, each with the commit that our side and the other side want."""
+        out = run(self.top, "status", "--porcelain=v2", "-z", "--untracked-files=no", *NOT_INSIDE)[1]
+        rows = [e.split(" ", 10) for e in out.split("\0") if e.startswith("u ")]
+        return {self.from_here(row[10]): row[8:10] for row in rows if "160000" in row[4:6]}
+
     def without_markers(self, files: List[str]) -> List[str]:
         """Conflicted files that exist but have no <<<<<<< line: git cannot merge a binary file or a symlink, and leaves
         one version there. Or the user has fixed them already."""

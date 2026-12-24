@@ -133,6 +133,14 @@ def unreadable(r: Repo) -> List[Finding]:
 
 
 def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
+    libs = r.submodule_conflicts
+    first = [Step(None, "%s is a submodule: HEAD wants commit %s and the other side %s. Go into that folder, check out or merge "
+                        "the commit you need there, and come back" % (f, *(s[:12] if s.strip("0") else "(none)" for s in (a, b))))
+             for f, (a, b) in libs.items() if f in files]
+    if r.setting("core.sparseCheckout") == "true":
+        first.append(Step(None, "if git says that a file is outside of your sparse checkout, use `git add --sparse` for it"))
+    if first and all(f in libs for f in files):
+        return first + [Step("git add -- " + b) for b in batches(files)]
     # a file that was deleted on one side has no markers either, but there --ours or --theirs can fail
     plain = r.without_markers([f for f in files if f in r.both_changed])
     note = []
@@ -141,7 +149,7 @@ def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
         note = [Step(None, "no such lines in %s. If you did not fix that yourself, git could not merge it (e.g. a picture) and "
                            "you have to pick one version: `git checkout --ours -- FILE` takes the one from HEAD, "
                            "`git checkout --theirs -- FILE` the one that came in" % what)]
-    return [Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
+    return first + [Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
                        "keep the version you want and delete those three marker lines")] + note + \
            [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
             for i, b in enumerate(batches(files))]
@@ -336,7 +344,9 @@ def detached_head(r: Repo) -> List[Finding]:
     if prev and (len(prev) >= 7 and all(c in "0123456789abcdef" for c in prev)):
         prev = None
     back = []
-    if prev and r.ok("rev-parse", "-q", "--verify", "refs/heads/" + prev):
+    # in a submodule, going to a branch changes which commit the project around it uses
+    submodule = r.g("rev-parse", "--show-superproject-working-tree")
+    if prev and not submodule and r.ok("rev-parse", "-q", "--verify", "refs/heads/" + prev):
         back = switch(r, names(prev), "refs/heads/" + prev, "go back to your branch")
     if unique:
         why = ("You are on a 'detached HEAD': not on any branch. You have %d commit%s here that no branch "
@@ -347,7 +357,8 @@ def detached_head(r: Repo) -> List[Finding]:
             opts.append(Option("discard", "Throw the new commits away and go back (they stay in the reflog for ~30 days)",
                                HISTORY, back))
         return [Finding("detached-head", CAREFUL, "You are on a detached HEAD with unsaved commits", why, opts)]
-    why = ("You are looking at an old commit or a tag, not at a branch. Nothing is wrong and nothing is lost. "
+    why = (("This is a submodule, and here it is normal to be at a commit and not on a branch." if submodule else
+            "You are looking at an old commit or a tag, not at a branch.") + " Nothing is wrong and nothing is lost. "
            "Anything you commit here would not belong to a branch.")
     opts = []
     if back:
