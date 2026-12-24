@@ -223,6 +223,7 @@ class Repo:
             rc, out, _ = run(self.cwd, "status", "--porcelain=v1", "-z", "--untracked-files=normal", *NOT_INSIDE,
                              "--no-renames")  # a rename is two staged changes, and unstaging has to name both
             res = {"staged": [], "modified": [], "untracked": [], "conflicted": []}
+            self.promised = []  # after `git add -N`, git knows the name but not the content
             parts = out.split("\0") if rc == 0 else []
             i = 0
             while i < len(parts):
@@ -242,6 +243,8 @@ class Repo:
                         res["staged"].append(path)
                     if xy[1] not in " ?!":
                         res["modified"].append(path)
+                    if xy == " A":
+                        self.promised.append(path)
             self._status = res
         return self._status
 

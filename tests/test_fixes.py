@@ -523,6 +523,33 @@ class Fixes(helpers.SandboxCase):
                 self.assertIn("# staged", self.g(repo, "show", ":" + name))
                 self.assertIn("# in the folder", read(os.path.join(repo, name)))
 
+    def test_rebase_that_could_not_start(self):
+        repo = self.make("diverged")
+        name = self.g(repo, "ls-files").split("\n")[0]
+        self.g(repo, "rm", "-q", "--cached", name)
+        p = subprocess.run(["git", "pull", "-q", "--rebase", "--autostash"], cwd=repo, capture_output=True)
+        self.assertNotEqual(p.returncode, 0)
+        if os.path.exists(os.path.join(repo, ".git/rebase-merge")):  # since some version, git cleans up
+            self.run_option(repo, self.get(repo, "rebase"), "quit")
+            self.assertNotIn("rebase", self.ids(repo))
+        self.assertTrue(os.path.exists(os.path.join(repo, name)))
+
+    def test_edits_in_other_files_during_a_rebase_conflict(self):
+        repo = self.make("rebase-conflict")
+        self.assertNotIn("other files", str(self.get(repo, "rebase").options[0]))
+        name = next(n for n in self.g(repo, "ls-files").split("\n") if n not in self.g(repo, "diff", "--name-only", "--diff-filter=U"))
+        sandbox.write(repo, name, "edited\n")
+        self.assertIn("other files", str(self.get(repo, "rebase").options[0]))
+
+    def test_give_up_with_a_file_added_without_content(self):
+        for scenario, op in (("merge-conflict", "merge"), ("cherry-pick-conflict", "cherry-pick")):
+            with self.subTest(op):
+                repo = self.make(scenario)
+                sandbox.write(repo, "new", "NEW\n")
+                self.g(repo, "add", "-N", "new")
+                self.run_option(repo, self.get(repo, op), "abort")
+                self.assertNotIn(op, self.ids(repo))
+
     def test_no_shared_commit_with_edits_settings_and_an_ignored_file(self):
         repo = self.make("clean")
         self.ignored_file(repo)

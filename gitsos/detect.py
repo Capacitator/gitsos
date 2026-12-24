@@ -160,7 +160,7 @@ def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
 
 def stage_first(r: Repo) -> List[Step]:
     """git does not go back while a file is staged and edited again."""
-    twice = [f for f in r.status["staged"] if f in r.status["modified"]]
+    twice = [f for f in r.status["staged"] if f in r.status["modified"]] + r.promised
     return [Step("git add -- " + b, "you edited %s after git had changed it, and git will not go back while it is not staged. "
                                     "Copy it somewhere else first if you want to keep that edit"
                                     % ("it" if len(twice) == 1 else "these files") if i == 0 else "")
@@ -181,6 +181,11 @@ def in_progress(r: Repo) -> List[Finding]:
         " fixed by hand; copy those files somewhere else to keep them"
     ready = stage_first(r)
 
+    if op == "rebase" and not r.exists(os.path.join("rebase-merge", "head-name")) and not r.exists("rebase-apply"):
+        return [Finding("rebase", STUCK, "A rebase stopped before it began",
+                        "git put your edits aside for a rebase and could then not start it. `--continue` and `--abort` do not work any more.",
+                        [Option("quit", "Forget that rebase", SAFE, [
+                            Step("git rebase --quit", "your branch stays as it is; edits that git put aside are in `git stash list` then")])])]
     if op == "rebase":
         prog = r.rebase_progress()
         where = "step %d of %d" % (prog[0], prog[1]) if prog else "in the middle"
@@ -206,6 +211,9 @@ def in_progress(r: Repo) -> List[Finding]:
             cont.insert(0, Step(None, "git does not go on while you have edits: `git add` them" + (
                 "" if word == "edit" else " and commit them, with `git commit` as a commit of their own or with "
                                           "`git commit --amend` as part of the last one") + ", or `git stash` them"))
+        if files and [f for f in r.status["modified"] if f not in files]:
+            cont.insert(0, Step(None, "git does not go on while other files have edits that are not staged, and says that you must resolve "
+                                      "conflicts: `git add` them if they belong to this commit, or copy them somewhere else"))
         if not files and not planned:
             cont.insert(0, Step(None, "if git said that an untracked file would be overwritten, move that file somewhere else first"))
         opts = [Option("continue", "Resolve the conflict and continue" if files else "Continue the rebase",
@@ -274,8 +282,8 @@ def in_progress(r: Repo) -> List[Finding]:
                         "`git am` stopped while applying a patch series.",
                         [Option("finish", "Resolve and continue", SAFE,
                                 conflict_steps + [Step("git am --continue")]),
-                         Option("skip", "Skip this patch", LOSES, [Step("git am --skip", fixed)]),
-                         Option("abort", "Give up", LOSES, [Step("git am --abort", fixed)])])]
+                         Option("skip", "Skip this patch", LOSES, ready + [Step("git am --skip", fixed)]),
+                         Option("abort", "Give up", LOSES, ready + [Step("git am --abort", fixed)])])]
 
     if op == "bisect":
         start = r.read("BISECT_START") or "HEAD"  # a branch, or an id
