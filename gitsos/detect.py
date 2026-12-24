@@ -6,6 +6,7 @@ when pasted as-is; tests/test_fixes.py runs them against real repositories.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 from typing import List
 
@@ -370,6 +371,15 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
                         if extra > 0 else ""))])],
         )]
     move = in_the_way(r, "@{u}") if behind else []
+    if ahead and behind and not dest:  # it follows another branch of this repository
+        return [Finding(
+            "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
+            "Your branch follows '%s', which has %d commit%s that you don't, and you have %d that it doesn't."
+            % (up, behind, "" if behind == 1 else "s", ahead),
+            [Option("rebase", "Put your commits on top of it (straight history)", LOSES if move else HISTORY,
+                    move + [Step("git pull --rebase")]),
+             Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
+                    move + [Step("git pull --no-rebase")])])]
     if ahead and behind:
         gone = r.pushed_and_removed() if dest else []
         mine, last = "", []
@@ -470,8 +480,8 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     ab = r.ahead_behind()
     pushed = r.on_server
     what, opts = None, []
-    if a.startswith("commit (initial)") or not prev:
-        return []
+    if a.startswith("commit (initial)") or not prev or re.match(r"(rebase|pull).*\((start|pick|continue|reword|edit|squash|fixup)\):", a):
+        return []  # the last kind is a rebase on a detached HEAD, where git makes no note of the start
     rebased = a.startswith(("rebase", "pull")) and "(finish)" in a
     if rebased:
         # The entry before is the last replayed commit, and ORIG_HEAD can be one too (a `git reset` during the

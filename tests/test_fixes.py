@@ -391,6 +391,27 @@ class Fixes(helpers.SandboxCase):
         self.g(repo, "push", "-q", "--force", "origin", "HEAD:refs/heads/other")
         self.assertIn("git revert", self.get(repo, "last-action").options[0].steps[-1].note)
 
+    def test_rebase_on_a_detached_head_offers_no_undo(self):
+        """The entry before is not where HEAD was before the rebase."""
+        repo = self.make("diverged")
+        self.g(repo, "switch", "-q", "--detach")
+        sandbox.commit(repo, "x.py", "x = 1\n", "Second")
+        self.g(repo, "pull", "-q", "--rebase", "origin", "main")
+        self.assertNotIn("last-action", self.ids(repo))
+
+    def test_local_upstream_is_not_called_the_server(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic", "--track", "main")
+        sandbox.commit(repo, "a.py", "a = 1\n", "On topic")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "b.py", "b = 1\n", "On main")
+        self.g(repo, "switch", "-q", "topic")
+        f = self.get(repo, "diverged")
+        self.assertNotIn("server", str(f))
+        self.assertNotIn("push", str(f))
+        self.run_option(repo, f, "rebase")
+        self.assertEqual(self.g(repo, "log", "-2", "--format=%s"), "On topic\nOn main")
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")
