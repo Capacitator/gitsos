@@ -1,17 +1,17 @@
 # gitsos
 
-**English** · [Español](docs/README.es.md)
+**English** · [Español](https://github.com/Capacitator/gitsos/blob/main/docs/README.es.md)
 
 **Stuck in git? Run `gitsos`. It reads your repo, says what happened in plain words, and gives you the commands.**
 
-![gitsos after a bad git reset --hard](docs/demo-lost-commits.svg)
+![gitsos after a bad git reset --hard](https://raw.githubusercontent.com/Capacitator/gitsos/main/docs/demo-lost-commits.svg)
 
 You ran `git reset --hard`, deleted a branch, or got dropped into a half-finished rebase, and now you are
 searching Stack Overflow for the right incantation. The usual answers say "if A do X, but if B do Y" and
 leave you to work out which one you are in. `gitsos` looks at the repository and works that out for you.
 
 ```bash
-pipx install git+https://github.com/Capacitator/gitsos    # or: pip install ..., or just clone and run
+pipx install git+https://github.com/Capacitator/gitsos    # or just clone and run: python3 -m gitsos
 cd my-broken-repo
 gitsos                                                     # also works as: git sos
 ```
@@ -33,7 +33,7 @@ gitsos --sandbox rebase-conflict
 
 That creates a throwaway repo in a temp folder in the state you asked for and runs gitsos on it.
 
-![gitsos in the middle of a rebase](docs/demo-rebase.svg)
+![gitsos in the middle of a rebase](https://raw.githubusercontent.com/Capacitator/gitsos/main/docs/demo-rebase.svg)
 
 Both pictures are real output (made by `tools/make_demo.py`), not mock-ups.
 
@@ -53,7 +53,7 @@ Both pictures are real output (made by `tools/make_demo.py`), not mock-ups.
 | staged files by mistake / branch never pushed | one-line tips |
 | (`--deep`) dropped a **stash** | the commit to apply to get it back |
 
-Details and the rules behind each: [docs/WHAT-IT-CHECKS.md](docs/WHAT-IT-CHECKS.md).
+Details and the rules behind each: [docs/WHAT-IT-CHECKS.md](https://github.com/Capacitator/gitsos/blob/main/docs/WHAT-IT-CHECKS.md).
 
 ## Does this already exist?
 
@@ -62,7 +62,7 @@ your *last git command*, [gitjk](https://github.com/mapmeld/gitjk) does somethin
 [Oh Shit, Git!?!](https://ohshitgit.com) is the best cheat sheet. gitsos is different in one way: it starts from
 the **state of the repository** rather than from your last command. That is what you need when you are in a
 conflict, a detached HEAD or a diverged branch, where the "last command" is not the problem. The evidence trail
-(Stack Overflow views, HN threads, neighbours' star counts and weaknesses) is in [docs/EVIDENCE.md](docs/EVIDENCE.md).
+(Stack Overflow views, HN threads, neighbours' star counts and weaknesses) is in [docs/EVIDENCE.md](https://github.com/Capacitator/gitsos/blob/main/docs/EVIDENCE.md).
 
 ## Measured on real repositories
 
@@ -107,4 +107,4 @@ Exit code: `0` fine, `1` something is `STUCK`, `2` not a repo / git missing.
 ## Contributing
 
 Stuck in a situation gitsos does not know? That is the best bug report there is, see
-[CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](docs/GOOD-FIRST-ISSUES.md). MIT licensed.
+[CONTRIBUTING.md](https://github.com/Capacitator/gitsos/blob/main/CONTRIBUTING.md) and the [good first issues](https://github.com/Capacitator/gitsos/blob/main/docs/GOOD-FIRST-ISSUES.md). MIT licensed.
