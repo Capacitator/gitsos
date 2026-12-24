@@ -40,7 +40,7 @@ def main(argv=None) -> int:
     if a.sandbox:
         if a.sandbox == "list":
             for name, desc in sandbox.DESCRIPTIONS.items():
-                print("%-16s %s" % (name, desc))
+                print("%-20s %s" % (name, desc))
             return 0
         if a.sandbox not in sandbox.SCENARIOS:
             print("unknown sandbox '%s'; try: gitsos --sandbox list" % a.sandbox, file=sys.stderr)

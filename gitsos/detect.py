@@ -94,18 +94,19 @@ def index_lock(r: Repo) -> List[Finding]:
     )]
 
 
+def resolve_steps(files: List[str]) -> List[Step]:
+    return [Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
+                       "keep the version you want and delete those three marker lines")] + \
+           [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
+            for i, b in enumerate(batches(files))]
+
+
 def in_progress(r: Repo) -> List[Finding]:
     op = r.operation
     if not op:
         return []
     files = r.conflicted_files()
-    conflict_steps = []
-    if files:
-        conflict_steps = [
-            Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
-                       "keep the version you want and delete those three marker lines"),
-        ] + [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
-             for i, b in enumerate(batches(files))]
+    conflict_steps = resolve_steps(files) if files else []
 
     # abort and skip put the files back, also the ones the user has already fixed by hand, and git has no copy of those.
     # A rebase resets every tracked file; the others leave edits alone that are not staged and not part of the conflict.
@@ -206,11 +207,9 @@ def stash_conflict(r: Repo) -> List[Finding]:
     if not found:
         return []
     files = r.conflicted_files()
-    add = [Step("git add -- " + b, "tell git each file is resolved" if i == 0 else "")
-           for i, b in enumerate(batches(files))]
-    opts = [Option("resolve", "Resolve the conflict and keep both", SAFE, [
-        Step(None, "open each conflicted file and look for the lines <<<<<<<, ======= and >>>>>>>; "
-                   "keep the version you want and delete those three marker lines")] + add)]
+    steps = resolve_steps(files)
+    add = steps[1:]
+    opts = [Option("resolve", "Resolve the conflict and keep both", SAFE, steps)]
     # A control character is printed as "?", which git reads as a wildcard: this command could then overwrite another file.
     if found["all_exist"] and not any(ord(c) < 32 or ord(c) == 127 for f in files for c in f):
         opts.append(Option("theirs", "Or take the version from the stash for every conflicted file", LOSES,

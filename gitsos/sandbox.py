@@ -221,6 +221,17 @@ def stash_conflict(dest):
     return repo
 
 
+def squash_conflict(dest):
+    repo, _ = base(dest)
+    git(repo, "switch", "-q", "-c", "feature")
+    commit(repo, "app.py", "def greet():\n    return 'hi from feature'\n", "Change greeting on feature")
+    commit(repo, "nav.py", "NAV = ['home']\n", "Add navbar")
+    git(repo, "switch", "-q", "main")
+    commit(repo, "app.py", "def greet():\n    return 'hello from main'\n", "Change greeting on main")
+    git(repo, "merge", "--squash", "feature", check=False)
+    return repo
+
+
 def bisecting(dest):
     repo, _ = base(dest)
     git(repo, "bisect", "start")
@@ -245,7 +256,7 @@ SCENARIOS = {
     "cherry-pick-conflict": cherry_pick_conflict, "diverged": diverged, "behind": behind,
     "rewritten-after-push": rewritten_after_push,
     "lock-file": lock_file, "amended": amended, "dropped-stash": dropped_stash,
-    "stash-conflict": stash_conflict,
+    "stash-conflict": stash_conflict, "squash-conflict": squash_conflict,
     "bisect": bisecting, "staged-mistake": staged_mistake,
     "squash-merged-pr": squash_merged_pr,
 }
@@ -267,6 +278,7 @@ DESCRIPTIONS = {
     "amended": "just ran `git commit --amend` and want it back",
     "dropped-stash": "dropped a stash (use --deep to find it)",
     "stash-conflict": "`git stash pop` stopped on a conflict",
+    "squash-conflict": "`git merge --squash` stopped on a conflict",
     "bisect": "stuck in the middle of git bisect",
     "staged-mistake": "git added files you did not mean to commit",
     "squash-merged-pr": "a pull request was squash-merged and its branch deleted (nothing is lost)",
