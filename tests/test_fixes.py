@@ -467,6 +467,18 @@ class Fixes(helpers.SandboxCase):
                     self.assertNotIn("unreadable", self.ids(repo))
                     self.assertEqual(self.g(repo, "status", "--porcelain").replace(" M", "A "), state)
 
+    @unittest.skipIf(os.name == "nt", "Remove-Item with an odd path is a case for test_quoting")
+    def test_damaged_branch_of_a_worktree_below_an_odd_folder(self):
+        self.make("clean")
+        odd = os.path.join(self.dest, "w[1]*")
+        os.mkdir(odd)
+        repo, tree = os.path.join(odd, "p"), os.path.join(self.dest, "tree")
+        os.rename(os.path.join(self.dest, "myproject"), repo)
+        self.g(repo, "worktree", "add", "-q", "-b", "wt", tree)
+        sandbox.write(repo, ".git/refs/heads/wt", "")
+        self.run_option(tree, self.get(tree, "unreadable"), "ref")
+        self.assertNotIn("unreadable", self.ids(tree))
+
     def test_diverged_with_edits_and_other_settings(self):
         for setting in ("", "merge.ff=only", "pull.ff=only"):
             for staged in (False, True):
@@ -668,6 +680,24 @@ class Fixes(helpers.SandboxCase):
                 self.run_option(repo, f, "continue")
                 self.assertEqual(self.g(repo, "log", "--format=%s").split("\n"), ["Add tests", "Add login form", "Add app skeleton"])
 
+    def test_rebase_stopped_on_purpose_and_then_edited(self):
+        for todo, stage in (("edit", False), ("break", False), ("break", True), ("exec false", True)):
+            with self.subTest(todo, stage=stage):
+                repo = self.make("clean")
+                self.rebase_i(repo, todo)
+                sandbox.write(repo, "app.py", "edited during the rebase\n")
+                if stage:
+                    self.g(repo, "add", "app.py")
+                self.assertNotEqual(sandbox.git(repo, "rebase", "--continue", check=False).returncode, 0)
+                f = self.get(repo, "rebase")
+                self.assertIn("git add", f.options[0].steps[0].note)
+                self.assertEqual("--amend" in f.options[0].steps[0].note, todo != "edit")
+                self.g(repo, "add", "app.py")
+                if todo != "edit":
+                    self.g(repo, "commit", "-q", "--amend", "--no-edit")
+                self.run_option(repo, f, "continue")
+                self.assertEqual(self.g(repo, "show", "HEAD~1:app.py"), "edited during the rebase")
+
     def test_give_up_with_many_files_that_were_edited_again(self):
         """git refuses to go back while one of them is not staged. All names have to be there, also odd ones."""
         many = ["-x"] + ["f%d" % n for n in range(9)]
@@ -682,6 +712,13 @@ class Fixes(helpers.SandboxCase):
                     sandbox.write(repo, f, "edited again\n")
                 self.run_option(repo, self.get(repo, fid), key)
                 self.assertNotIn(fid, self.ids(repo))
+
+    def test_no_switch_on_a_detached_head_with_conflicts(self):
+        repo = self.make("squash-conflict")
+        self.g(repo, "reset", "-q", "--merge")
+        self.g(repo, "switch", "-q", "--detach")
+        sandbox.git(repo, "merge", "--squash", "feature", check=False)
+        self.assertEqual(self.ids(repo), ["unresolved"])
 
     def test_cherry_pick_that_stopped_during_a_rebase(self):
         repo = self.make("clean")

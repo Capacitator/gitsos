@@ -112,7 +112,7 @@ def unreadable(r: Repo) -> List[Finding]:
     if "index file" in problem or "index " in problem and "signature" in problem:
         index = r.display_path("index")
         opts.append(Option("index", "Then let git make a new index (the list of what `git add` has staged)", LOSES,
-                           [Step("mv %s %s" % (qpath(index), qpath(index + ".broken"))),
+                           [Step("mv %s %s" % (q(index), q(index + ".broken"))),
                             Step("git reset", "your files stay as they are; you have to `git add` again")]))
     bad = re.search(r"bad object (refs/heads/\S+|HEAD)$", problem, re.M)
     ref = "" if not bad else bad.group(1) if bad.group(1) != "HEAD" else "refs/heads/" + r.branch if r.branch else ""
@@ -120,7 +120,7 @@ def unreadable(r: Repo) -> List[Finding]:
     if last:
         path = r.display_path(ref)
         opts.append(Option("ref", "Then put the branch back at its last commit that git can read", HISTORY,
-                           ([Step("rm " + qpath(path))] if os.path.exists(os.path.join(r.cwd, path)) else []) +
+                           ([Step("rm " + q(path))] if os.path.exists(os.path.join(r.cwd, path)) else []) +
                            [Step("git update-ref %s %s" % (q(ref), last), "your files stay as they are; compare them "
                                  "with `git status` and `git diff`")]))
     if r.remotes:
@@ -199,6 +199,10 @@ def in_progress(r: Repo) -> List[Finding]:
             why += (" Careful: during a rebase the words are swapped. 'ours' / HEAD is the branch you are "
                     "rebasing ONTO, and 'theirs' is YOUR commit that is being replayed.")
         cont = [Step("git rebase --continue", "go on to the next commit")]
+        if planned and not files and (r.status["modified"] or r.status["staged"] and word != "edit"):
+            cont.insert(0, Step(None, "git does not go on while you have edits: `git add` them" + (
+                "" if word == "edit" else " and commit them, with `git commit` as a commit of their own or with "
+                                          "`git commit --amend` as part of the last one") + ", or `git stash` them"))
         if not files and not planned:
             cont.insert(0, Step(None, "if git said that an untracked file would be overwritten, move that file somewhere else first"))
         opts = [Option("continue", "Resolve the conflict and continue" if files else "Continue the rebase",
@@ -697,7 +701,8 @@ def diagnose(r: Repo, deep: bool = False, max_age_days: int = 30, include_copies
     found += in_progress(r)
     conflict = stash_conflict(r) or unresolved(r)
     found += conflict
-    found += detached_head(r)
+    if not conflict:
+        found += detached_head(r)
     lost = lost_commits(r, max_age_days, include_copies)
     found += lost
     if not conflict:  # git refuses most of these commands while files are conflicted
