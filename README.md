@@ -16,7 +16,7 @@ cd my-broken-repo
 gitsos
 ```
 
-It also works as `git sos`, and from a clone without installing: `python3 -m gitsos /path/to/my-broken-repo`.
+It also works as `git sos`, and from a clone without installing: `python3 /path/to/gitsos/gitsos`.
 
 - **On Windows**, paste suggested commands into PowerShell, not cmd.exe or Git Bash. On macOS and Linux, use a POSIX shell.
 - **Read-only.** It never changes your repo, not even the index. It prints commands; you decide what to run.

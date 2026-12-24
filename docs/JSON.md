@@ -1,6 +1,6 @@
 # JSON output
 
-Run `python -m gitsos PATH --json` to get repository state and findings as JSON.
+Run `gitsos PATH --json` to get repository state and findings as JSON.
 The command can exit with status `1` and still produce valid JSON when a finding
 reports that Git is stuck.
 
