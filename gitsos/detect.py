@@ -418,19 +418,24 @@ def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
                         "stops if the server has anything newer than %s; plain `--force` would delete it" % lease.split(":")[1])])
 
 
-def pulls(r: Repo, note: str = ""):
+def pulls(r: Repo, note: str = "", more: str = ""):
     """The commands for `git pull` as a rebase and as a merge, in a form that also works with your edits and settings."""
     dirty = r.status["staged"] or r.status["modified"]
-    rebase = Step("git pull --rebase" + (" --autostash" if dirty else ""), note)
-    merge = [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else ""), note)]
+    # `git add` and then another edit: --autostash and a plain `stash pop` forget the version that is staged
+    differ = set(r.status["staged"]) & set(r.status["modified"])
+    stash = Step("git stash", "%s; `git stash pop --index` brings everything back when the pull is done" % (
+        "you edited a file again after `git add`, and this keeps both versions" if differ else
+        "a merge does not start while something is staged"))
+    rebase = [stash] if differ else []
+    rebase.append(Step("git pull --rebase" + (" --autostash" if dirty and not differ else ""), note))
+    merge = [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else "") + more, note)]
     if r.status["staged"]:
-        merge.insert(0, Step("git stash", "a merge does not start while something is staged; `git stash pop` brings it back "
-                                          "when the merge is done"))
+        merge.insert(0, stash)
     return rebase, merge
 
 
 def no_shared_commit(r: Repo) -> List[Finding]:
-    up = r.upstream
+    up, move = r.upstream, in_the_way(r, "@{u}")
     if r.g("rev-parse", "--is-shallow-repository") == "true":
         return [Finding(
             "diverged", CAREFUL, "The history here is too short to compare with %s" % up,
@@ -441,8 +446,8 @@ def no_shared_commit(r: Repo) -> List[Finding]:
         "diverged", CAREFUL, "Your branch and %s have nothing in common" % up,
         "They do not share a single commit, for example because the project on the server was started with a README and "
         "yours with `git init`. A plain `git pull` refuses to combine them.",
-        [Option("merge", "If they belong together: combine both histories with a merge commit", SAFE,
-                [Step("git pull --no-rebase --allow-unrelated-histories", "files that both have can conflict")])])]
+        [Option("merge", "If they belong together: combine both histories with a merge commit", LOSES if move else SAFE,
+                move + pulls(r, "files that both have can conflict", " --allow-unrelated-histories")[1])])]
 
 
 def diverged_or_behind(r: Repo) -> List[Finding]:
@@ -478,7 +483,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "Your branch follows '%s', which has %d commit%s that you don't, and you have %d that it doesn't."
             % (up, behind, "" if behind == 1 else "s", ahead),
             [Option("rebase", "Put your commits on top of it (straight history)", LOSES if move else HISTORY,
-                    move + [rebase]),
+                    move + rebase),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
                     move + merge)])]
     if ahead and behind:
@@ -494,7 +499,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
             "%d commit%s from the server.%s" % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s", mine),
             [Option("rebase", "Put your commits on top of the server's (straight history)", LOSES if move else HISTORY,
-                    move + [rebase]),
+                    move + rebase),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
                     move + merge)] + last,
         )]

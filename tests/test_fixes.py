@@ -476,9 +476,44 @@ class Fixes(helpers.SandboxCase):
                             self.g(repo, "add", name)
                         self.run_option(repo, self.get(repo, "diverged"), option)
                         if staged and option == "merge":
-                            self.g(repo, "stash", "pop", "-q")
+                            self.g(repo, "stash", "pop", "-q", "--index")
                         self.assertIn("# edit", read(os.path.join(repo, name)))
                         self.assertNotIn("diverged", self.ids(repo))
+
+    def test_pull_keeps_a_staged_version_that_was_edited_again(self):
+        for option in ("rebase", "merge"):
+            with self.subTest(option):
+                repo = self.make("diverged")
+                name = self.g(repo, "ls-files").split("\n")[0]
+                old = read(os.path.join(repo, name))
+                sandbox.write(repo, name, old + "# staged\n")
+                self.g(repo, "add", name)
+                sandbox.write(repo, name, old + "# in the folder\n")
+                self.run_option(repo, self.get(repo, "diverged"), option)
+                self.g(repo, "stash", "pop", "-q", "--index")
+                self.assertIn("# staged", self.g(repo, "show", ":" + name))
+                self.assertIn("# in the folder", read(os.path.join(repo, name)))
+
+    def test_no_shared_commit_with_edits_settings_and_an_ignored_file(self):
+        repo = self.make("clean")
+        self.ignored_file(repo)
+        os.remove(os.path.join(repo, ".env"))
+        self.g(repo, "push", "-q", "origin", "team:main")
+        self.g(repo, "switch", "-q", "--orphan", "new")
+        sandbox.commit(repo, "mine.py", "x\n", "Mine")
+        sandbox.write(repo, ".git/info/exclude", ".env\n")
+        self.g(repo, "branch", "-q", "--set-upstream-to=origin/main")
+        self.g(repo, "config", "merge.ff", "only")
+        sandbox.write(repo, "mine.py", "y\n")
+        self.g(repo, "add", "mine.py")
+        sandbox.write(repo, ".env", "MY SECRET\n")
+        o = self.get(repo, "diverged").options[0]
+        self.assertIn("lose", o.risk)
+        self.assertIn(".env", o.steps[0].note)
+        os.remove(os.path.join(repo, ".env"))
+        self.run_option(repo, self.get(repo, "diverged"), "merge")
+        self.g(repo, "stash", "pop", "-q", "--index")
+        self.assertNotIn("diverged", self.ids(repo))
 
     def test_no_shared_commit(self):
         repo = self.make("clean")
