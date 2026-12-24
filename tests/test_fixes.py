@@ -515,6 +515,23 @@ class Fixes(helpers.SandboxCase):
         self.g(repo, "stash", "pop", "-q", "--index")
         self.assertNotIn("diverged", self.ids(repo))
 
+    def test_an_ignored_file_where_git_needs_a_folder(self):
+        for kind in ("file", "link"):
+            with self.subTest(kind):
+                repo = self.make("clean")
+                sandbox.commit(repo, ".gitignore", "conf\n", "Ignore conf")
+                self.g(repo, "switch", "-qc", "team")
+                os.mkdir(os.path.join(repo, "conf"))
+                sandbox.write(repo, "conf/app", "TEAM\n")
+                self.g(repo, "add", "-f", "conf/app")
+                self.g(repo, "commit", "-qm", "Add conf")
+                self.g(repo, "switch", "-q", "main")
+                path = os.path.join(repo, "conf")
+                sandbox.write(repo, "conf", "MY SECRET\n") if kind == "file" else helpers.symlink("elsewhere", path)
+                note = next(o for o in self.get(repo, "last-action").options if o.key == "back").steps[0].note
+                self.assertIn("conf", note)
+                self.assertTrue(os.path.lexists(path) and not os.path.isdir(path))
+
     def test_no_shared_commit(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "--orphan", "new")

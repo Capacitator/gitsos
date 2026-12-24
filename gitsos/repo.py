@@ -355,7 +355,7 @@ class Repo:
         if not sha:
             return []
         rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", "--diff-filter=A", "-z", "HEAD", sha, "--")
-        here = [f for f in out.split("\0") if f and os.path.lexists(os.path.join(self.top, f))] if rc == 0 else []
+        here = sorted({self._in_place_of(f) for f in out.split("\0")} - {""}) if rc == 0 else []
         found = []
         for i in range(0, len(here), 200):  # Windows allows about 32,000 characters in a command
             out = run(self.top, "status", "--porcelain=v1", "-z", "--no-renames", "--ignored=matching", "--untracked-files=all",
@@ -363,6 +363,19 @@ class Repo:
             gone = [e[3:] for e in out.split("\0") if e.startswith("!! ")]  # "secrets/" when the whole folder is ignored
             found += [f for f in here[i:i + 200] if any(f == g.rstrip("/") or g.endswith("/") and f.startswith(g) for g in gone)]
         return [self.from_here(f) for f in found]
+
+    def _in_place_of(self, path: str) -> str:
+        """What is in the folder now where git wants to write `path`, or "". It can also be a file, or a link, where
+        git needs a folder."""
+        at = ""
+        for part in path.split("/") if path else ():
+            at = posixpath.join(at, part)
+            full = os.path.join(self.top, at)
+            if os.path.islink(full) or os.path.isfile(full):
+                return at
+            if not os.path.lexists(full):
+                return ""
+        return at
 
     def rebase_stop(self):
         """(word, rest) of the line in the list of `git rebase -i` where git stopped, e.g. ("exec", "make test")."""

@@ -48,3 +48,11 @@ class SandboxCase(unittest.TestCase):
 
     def g(self, repo, *args):
         return sandbox.git(repo, *args).stdout.strip()
+
+
+def symlink(target, link):
+    """os.symlink, but skip the test on a machine where that is not allowed (Windows without the permission)."""
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError) as exc:
+        raise unittest.SkipTest("cannot create symlinks here: %s" % exc)
