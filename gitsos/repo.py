@@ -200,6 +200,12 @@ class Repo:
         return self.g("rev-list", "-n", "1", "HEAD", "--not", "--remotes") == ""
 
     @property
+    def branch_on_server(self) -> bool:
+        """The same for the branch that `git push` goes to: one of the same name."""
+        name = (self.g("symbolic-ref", "-q", "HEAD") or "")[len("refs/heads/"):]
+        return any(self.is_ancestor("HEAD", "refs/remotes/%s/%s" % (rem, name)) for rem in self.remotes if name)
+
+    @property
     def remotes(self) -> List[str]:
         return (self.g("remote") or "").split()
 

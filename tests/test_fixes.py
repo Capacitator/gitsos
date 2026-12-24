@@ -394,8 +394,18 @@ class Fixes(helpers.SandboxCase):
     def test_undo_says_when_it_is_on_the_server_already(self):
         repo = self.make("amended")
         self.assertNotIn("git revert", str(self.get(repo, "last-action")))
-        self.g(repo, "push", "-q", "--force", "origin", "HEAD:refs/heads/other")
+        self.g(repo, "push", "-q", "--force", "origin", "HEAD:refs/heads/other")  # `git push` does not go there
+        self.assertNotIn("git revert", str(self.get(repo, "last-action")))
+        self.g(repo, "push", "-q", "--force", "origin", "HEAD")
         self.assertIn("git revert", self.get(repo, "last-action").options[0].steps[-1].note)
+
+    def test_undo_of_a_rebase_that_only_took_over_new_commits(self):
+        """HEAD is a commit of the server then, but this branch is not on the server."""
+        repo = self.make("behind")
+        self.g(repo, "switch", "-qc", "topic")
+        self.g(repo, "fetch", "-q")
+        self.g(repo, "rebase", "-q", "origin/main")
+        self.assertNotIn("on the server already", str(self.get(repo, "last-action")))
 
     def test_rebase_on_a_detached_head_offers_no_undo(self):
         """The entry before is not where HEAD was before the rebase."""

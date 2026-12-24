@@ -659,7 +659,7 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
                        in_the_way(r, prev) + [Step("git reset --hard " + p7, HARD_NOTE)])]
     if not opts:
         return []
-    if pushed and a.startswith(("commit", "merge", "rebase", "cherry-pick", "revert")) and "Fast-forward" not in a:
+    if r.branch_on_server and a.startswith(("commit", "merge", "rebase", "cherry-pick", "revert")) and "Fast-forward" not in a:
         opts[0].steps.append(Step(None, "careful: this is on the server already, so after the undo `git push` is rejected. To undo a "
                                         "change that others may have, use `git revert`"))
     return [Finding("last-action", TIP, "Your last git action (%s): you %s" % (ago(r.now - e.ts), what),
