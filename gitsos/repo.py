@@ -155,7 +155,8 @@ class Repo:
     @property
     def status(self) -> Dict[str, List[str]]:
         if self._status is None:
-            rc, out, _ = run(self.cwd, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+            rc, out, _ = run(self.cwd, "status", "--porcelain=v1", "-z", "--untracked-files=normal",
+                             "--no-renames")  # a rename is two staged changes, and unstaging has to name both
             res = {"staged": [], "modified": [], "untracked": [], "conflicted": []}
             parts = out.split("\0") if rc == 0 else []
             i = 0
@@ -165,8 +166,6 @@ class Repo:
                 if len(e) < 4:
                     continue
                 xy, path = e[:2], self.from_here(e[3:])
-                if xy[0] in "RC":
-                    i += 1  # skip the "from" path of a rename/copy
                 if xy == "??":
                     res["untracked"].append(path)
                 elif xy in CONFLICT_CODES:

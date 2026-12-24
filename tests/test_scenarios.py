@@ -289,6 +289,24 @@ class Diagnosis(helpers.SandboxCase):
         self.assertNotIn("dropped-stash", self.ids(repo))
         self.assertIn("half-finished idea", self.get(repo, "dropped-stash", deep=True).title)
 
+    def test_stashes_in_the_list_are_not_called_dropped(self):
+        repo = self.make("clean")
+        for i in range(3):
+            sandbox.write(repo, "app.py", "idea %d\n" % i)
+            self.g(repo, "stash")
+        self.assertNotIn("dropped-stash", self.ids(repo, deep=True))
+        self.g(repo, "stash", "drop", "stash@{1}")
+        self.assertEqual(self.ids(repo, deep=True).count("dropped-stash"), 1)
+
+    def test_branch_deleted_on_the_server_is_not_called_new(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "topic")
+        self.assertIn("no-upstream", self.ids(repo))
+        self.g(repo, "push", "-q", "-u", "origin", "topic")
+        self.g(repo, "push", "-q", "origin", ":topic")
+        self.assertNotIn("no-upstream", self.ids(repo))
+        self.assertIn("not on the server", render_text(Repo(repo), []))
+
     def test_staged_mistake(self):
         f = self.get(self.make("staged-mistake"), "staged")
         self.assertIn("2 files", f.title)

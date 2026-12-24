@@ -340,6 +340,8 @@ def wrong_branch(r: Repo) -> List[Finding]:
 def no_upstream(r: Repo) -> List[Finding]:
     if r.operation or r.branch is None or not r.head or r.upstream or not r.remotes:
         return []
+    if r.upstream_push:
+        return []  # git knows where it goes, but the branch is not there: usually merged and deleted on the server
     remote = "origin" if "origin" in r.remotes else r.remotes[0]
     return [Finding(
         "no-upstream", TIP, "'%s' is not on %s yet" % (r.branch, remote),
@@ -365,7 +367,8 @@ def staged_by_mistake(r: Repo) -> List[Finding]:
         "staged", TIP, "%d file%s staged for the next commit" % (len(st), "" if len(st) == 1 else "s"),
         "If you did not mean to include everything, you can unstage without losing your edits.",
         [Option("unstage", "Unstage (your edits stay in the files)", LOSES if differ else SAFE,
-                [Step("git restore --staged -- " + what, note)])],
+                # before the first commit there is no HEAD to restore from
+                [Step(("git restore --staged -- " if r.head else "git reset -q -- ") + what, note)])],
     )]
 
 
@@ -448,9 +451,13 @@ def dangling_stashes(r: Repo) -> List[Finding]:
     if rc not in (0, 1):
         return []
     found = []
+    # only the newest stash has a ref of its own, so fsck also calls the older ones in the list unreachable
+    kept = set((r.g("stash", "list", "--format=%H") or "").split())
     for line in out.splitlines():
         if line.startswith("unreachable commit "):
             sha = line.split()[-1]
+            if sha in kept:
+                continue
             subj = r.g("log", "-1", "--format=%ct%x1f%s", sha)
             if not subj or "\x1f" not in subj:
                 continue

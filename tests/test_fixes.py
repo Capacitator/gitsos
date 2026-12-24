@@ -358,6 +358,25 @@ class Fixes(helpers.SandboxCase):
         self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
         self.assertTrue(os.path.exists(os.path.join(repo, "secrets.env")))
 
+    def test_unstage_before_the_first_commit(self):
+        for n in (1, 9):
+            with self.subTest(n):
+                repo = os.path.join(self.make("clean"), "new")
+                self.g(os.path.dirname(repo), "init", "-q", repo)
+                for i in range(n):
+                    sandbox.write(repo, "n%d.txt" % i, "x")
+                self.g(repo, "add", "-A")
+                self.run_option(repo, self.get(repo, "staged"), "unstage")
+                self.assertEqual(self.g(repo, "ls-files"), "")
+                self.assertEqual(read(os.path.join(repo, "n0.txt")), "x")
+
+    def test_unstage_a_renamed_file(self):
+        repo = self.make("clean")
+        self.g(repo, "mv", "app.py", "main.py")
+        self.run_option(repo, self.get(repo, "staged"), "unstage")
+        self.assertEqual(self.g(repo, "diff", "--cached", "--name-only"), "")
+        self.assertTrue(os.path.exists(os.path.join(repo, "main.py")))
+
     def test_push_new_branch(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic")
