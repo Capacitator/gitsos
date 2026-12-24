@@ -710,6 +710,8 @@ class EdgeCases(helpers.SandboxCase):
         from gitsos.git import run
         with self.assertRaises(ValueError):
             run(".", "reset", "--hard")
+        with self.assertRaises(ValueError):
+            run(".", "config", "user.name", "x")
 
     def test_every_scenario_renders_as_text_and_json(self):
         import json

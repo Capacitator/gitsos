@@ -7,7 +7,7 @@ import tempfile
 
 from . import __version__
 from .detect import diagnose
-from .git import GitMissing
+from .git import GitMissing, Refused
 from .render import render_json, render_text
 from .repo import NotARepo, Repo
 from . import sandbox
@@ -53,10 +53,7 @@ def main(argv=None) -> int:
     try:
         repo = Repo(a.path)
         findings = diagnose(repo, deep=a.deep, max_age_days=a.days, include_copies=a.include_copies)
-    except NotARepo as e:
-        print("gitsos: %s" % e, file=sys.stderr)
-        return 2
-    except GitMissing as e:
+    except (NotARepo, GitMissing, Refused) as e:
         print("gitsos: %s" % e, file=sys.stderr)
         return 2
     print(render_json(repo, findings) if a.json else render_text(repo, findings, color=color), end="")

@@ -2,9 +2,11 @@
 import os
 import stat
 import unittest
+from unittest import mock
 
 import helpers
-from gitsos import sandbox
+from gitsos import git, sandbox
+from gitsos.git import Refused
 from gitsos.render import render_text
 from gitsos.repo import Repo
 
@@ -30,6 +32,7 @@ class NoPrograms(helpers.SandboxCase):
             return f.read()
 
     def look(self, repo):
+        git.no_filters.cache_clear()
         r = Repo(repo)
         render_text(r, self.findings(repo, deep=True))
 
@@ -39,6 +42,38 @@ class NoPrograms(helpers.SandboxCase):
         self.g(repo, "config", "core.fsmonitor", script)
         self.look(repo)
         self.assertFalse(os.path.exists(marker))
+
+    def test_filter_program_of_the_repository_is_not_started(self):
+        for name in ("merge-conflict", "staged-mistake"):
+            for key in ("clean", "process"):
+                with self.subTest(name, key=key):
+                    repo = self.make(name)
+                    script, marker = self.plant(repo, "filter")
+                    self.g(repo, "config", "filter.a.C.%s" % key, script)
+                    self.g(repo, "config", "filter.a.C.required", "true")
+                    sandbox.write(repo, ".git/info/attributes", "*.py filter=a.C\napp.py filter=a\n")
+                    self.g(repo, "config", "filter.a.%s" % key, script)
+                    self.age(repo)
+                    self.look(repo)
+                    self.assertFalse(os.path.exists(marker))
+
+    def test_filter_that_cannot_be_switched_off(self):
+        repo = self.make("clean")
+        self.g(repo, "config", "filter.a=b.clean", "cat")
+        with self.assertRaises(Refused):
+            self.look(repo)
+
+    def test_filters_of_the_user_stay_on(self):
+        repo = self.make("clean")
+        home = os.path.join(self.dest, ".gitconfig")
+        with mock.patch.dict(git.ENV, GIT_CONFIG_GLOBAL=home, HOME=self.dest):
+            for args in (("--file", home), ("--local",)):
+                self.g(repo, "config", *args, "filter.lfs.clean", "git-lfs clean -- %f")
+            git.no_filters.cache_clear()
+            self.assertEqual(git.no_filters(repo), ())
+            self.g(repo, "config", "filter.lfs.clean", "other")
+            git.no_filters.cache_clear()
+            self.assertIn("filter.lfs.clean=", git.no_filters(repo))
 
     def test_diff_programs_are_not_started(self):
         # these two read the contents of commits
