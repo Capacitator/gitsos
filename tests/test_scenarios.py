@@ -256,6 +256,12 @@ class Diagnosis(helpers.SandboxCase):
         self.g(repo, "branch", "-q", "-D", "feature")
         self.assertIn("'wip'", self.get(repo, "lost-commits").title)
 
+    def test_moving_the_branch_is_only_offered_when_it_leaves_nothing_behind(self):
+        self.assertEqual([o.key for o in self.get(self.make("reset-hard"), "lost-commits").options], ["rescue", "reset-to"])
+        repo = self.make("clean")
+        self.lose_one_commit(repo)  # main has a new commit, which is not in the lost work
+        self.assertEqual([o.key for o in self.get(repo, "lost-commits").options], ["rescue"])
+
     def test_replaced_commits_are_quiet_after_main_moves_on(self):
         # every way here gives the commit a new message, so the subject cannot be what hides it
         reword = {"GIT_SEQUENCE_EDITOR": "sed -i.bak 's/^pick/reword/'", "GIT_EDITOR": "echo Reworded >"}

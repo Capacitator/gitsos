@@ -253,17 +253,19 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
             cause = "Looks like you switched away from it (or deleted its branch) afterwards."
         elif mb:
             cause = "The step after it was: " + mb.split(":")[0] + "."
+        opts = [Option("rescue", "Put it back on a new branch (changes nothing else)", SAFE,
+                       [Step("git show --stat " + s7, "optional: check it is the work you want"),
+                        Step("git branch rescued-" + s7 + " " + s7, "now a branch points to it again")])]
+        # only when nothing on the current branch would be left behind
+        if r.is_ancestor("HEAD", t["sha"]):
+            opts.append(Option("reset-to", "Or move your CURRENT branch to it", LOSES,
+                               [Step("git reset --hard " + s7,
+                                     "throws away uncommitted edits; safer: commit or `git stash` first")]))
         out.append(Finding(
             "lost-commits", CAREFUL,
             "%d commit%s that no branch points to: '%s'" % (n, "" if n == 1 else "s", t["subject"][:50]),
             "%s (%s) is not on any branch, tag or remote, so normal git commands cannot see it. "
-            "git still has it for about 30 days. %s" % ("The newest is " + s7 if n > 1 else "Commit " + s7, ago(r.now - t["when"]), cause),
-            [Option("rescue", "Put it back on a new branch (changes nothing else)", SAFE,
-                    [Step("git show --stat " + s7, "optional: check it is the work you want"),
-                     Step("git branch rescued-" + s7 + " " + s7, "now a branch points to it again")]),
-             Option("reset-to", "Or move your CURRENT branch to it", LOSES,
-                    [Step("git reset --hard " + s7, "throws away uncommitted edits; safer: commit or `git stash` first")])],
-        ))
+            "git still has it for about 30 days. %s" % ("The newest is " + s7 if n > 1 else "Commit " + s7, ago(r.now - t["when"]), cause), opts))
     return out
 
 
