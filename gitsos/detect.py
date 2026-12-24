@@ -110,6 +110,15 @@ def unreadable(r: Repo) -> List[Finding]:
         opts.append(Option("index", "Then let git make a new index (the list of what `git add` has staged)", LOSES,
                            [Step("mv %s %s" % (qpath(index), qpath(index + ".broken"))),
                             Step("git reset", "your files stay as they are; you have to `git add` again")]))
+    bad = re.search(r"bad object (refs/heads/\S+|HEAD)$", problem, re.M)
+    ref = "" if not bad else bad.group(1) if bad.group(1) != "HEAD" else "refs/heads/" + r.branch if r.branch else ""
+    last = r.last_readable(ref) if ref else None
+    if last:
+        path = r.display_path(ref)
+        opts.append(Option("ref", "Then put the branch back at its last commit that git can read", HISTORY,
+                           ([Step("rm " + qpath(path))] if os.path.exists(os.path.join(r.cwd, path)) else []) +
+                           [Step("git update-ref %s %s" % (q(ref), last), "your files stay as they are; compare them "
+                                 "with `git status` and `git diff`")]))
     if r.remotes:
         opts.append(Option("clone", "Or start again from the server", SAFE,
                            [Step(None, "clone the project into a new folder and copy your changed files over. Commits that you "

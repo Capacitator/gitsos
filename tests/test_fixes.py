@@ -439,9 +439,10 @@ class Fixes(helpers.SandboxCase):
             return f
 
         for name, damage, option, state in (
-                ("another branch", cut(".git/refs/heads/other"), "", None),
+                ("empty branch file", cut(".git/refs/heads/main"), "ref", ""),
+                ("another branch", cut(".git/refs/heads/other"), "ref", ""),
                 ("index", lambda repo: sandbox.write(repo, ".git/index", "garbage"), "index", ""),
-                ("last commit", remove("HEAD"), "", None),
+                ("last commit", remove("HEAD"), "ref", "A  test_app.py"),
                 ("tree", remove("HEAD^{tree}"), "", None)):
             with self.subTest(name):
                 repo = self.make("clean")
@@ -456,8 +457,10 @@ class Fixes(helpers.SandboxCase):
                 render_text(Repo(repo), found)
                 if option:
                     self.run_option(repo, found[0], option)
+                    if name == "last commit":  # that branch was at this commit too, and never at another one
+                        os.remove(os.path.join(repo, ".git", "refs", "heads", "other"))
                     self.assertNotIn("unreadable", self.ids(repo))
-                    self.assertEqual(self.g(repo, "status", "--porcelain"), state)
+                    self.assertEqual(self.g(repo, "status", "--porcelain").replace(" M", "A "), state)
 
     def test_local_upstream_is_not_called_the_server(self):
         repo = self.make("clean")

@@ -90,7 +90,16 @@ class Repo:
             rc, _, err = run(self.cwd, *cmd)
             if rc != 0:
                 return err.strip()
+        if not self.head and self.branch and self.last_readable("refs/heads/" + self.branch):
+            return "bad object refs/heads/" + self.branch  # git calls this "No commits yet"
         return ""
+
+    def last_readable(self, ref: str) -> Optional[str]:
+        """The newest commit that this branch was at, and that git can still read."""
+        # os.path.join: this is the path from the current folder, or an absolute one in a linked worktree
+        rows = (self.read(os.path.join(self.cwd, self.display_path("logs/" + ref))) or "").split("\n")
+        shas = [ln.split(" ")[1] for ln in rows[-50:] if ln.count(" ") > 1]
+        return next((s for s in reversed(shas) if self.ok("rev-parse", "-q", "--verify", s + "^{tree}")), None)
 
     @property
     def head(self) -> Optional[str]:
