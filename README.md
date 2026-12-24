@@ -105,7 +105,8 @@ are intentionally shown for any commit from the last 24 hours that is not pushed
 - It looks at one folder and its HEAD reflog, and shows the three newest lost commits. Commits made in a linked worktree
   that you removed since are not found (`git fsck --unreachable` lists them), and edits inside a submodule are not mentioned.
 - It says nothing yet about a file that is too big to push, a pushed secret, or files deleted by `git clean`.
-- English only for now. Needs git 2.23+ (`git switch`).
+- English only for now. Needs git 2.23+ (`git switch`). With git older than 2.26 (2020) it does not notice most damage
+  to `.git` and offers no undo for a rebase.
 
 ## Usage
 

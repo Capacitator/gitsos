@@ -7,7 +7,7 @@ know something gitsos does not: **the most useful contribution is a new situatio
 
 ```bash
 git clone https://github.com/Capacitator/gitsos && cd gitsos
-python3 -m unittest discover -s tests -v   # Python 3.9+, git 2.23+, no other dependencies
+python3 -m unittest discover -s tests -v   # Python 3.9+, git 2.26+, no other dependencies
 python3 -m gitsos --sandbox list           # the broken repositories you can try it on
 ```
 

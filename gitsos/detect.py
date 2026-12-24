@@ -598,7 +598,8 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     ab = r.ahead_behind()
     pushed = r.on_server
     what, opts = None, []
-    if a.startswith("commit (initial)") or not prev or re.match(r"(rebase|pull).*\((start|pick|continue|reword|edit|squash|fixup)\):", a):
+    if a.startswith("commit (initial)") or not prev or re.match(r"(rebase|pull).*\((start|pick|continue|reword|edit|squash|fixup)\):", a) or \
+            re.match(r"(rebase|pull\b.*--rebase.*):(?! Fast-forward)", a) and "(finish)" not in a:  # git before 2.26
         return []  # the last kind is a rebase on a detached HEAD, where git makes no note of the start
     rebased = a.startswith(("rebase", "pull")) and "(finish)" in a
     if rebased:

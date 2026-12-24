@@ -92,7 +92,8 @@ se muestran intencionadamente para cualquier commit de las últimas 24 horas que
 - Mira una carpeta y su reflog de HEAD, y muestra los tres commits perdidos más recientes. No encuentra los commits hechos en un
   worktree que ya eliminaste (`git fsck --unreachable` los lista) ni menciona los cambios dentro de un submódulo.
 - Aún no dice nada de un archivo demasiado grande para subir, un secreto subido o archivos borrados por `git clean`.
-- Solo en inglés por ahora. Necesita git 2.23+ (`git switch`).
+- Solo en inglés por ahora. Necesita git 2.23+ (`git switch`). Con git anterior a 2.26 (2020) no nota la mayoría de los
+  daños en `.git` y no ofrece deshacer un rebase.
 
 ## Uso
 
