@@ -622,7 +622,8 @@ class EdgeCases(helpers.SandboxCase):
             self.assertNotIn("Traceback", p.stderr)
 
     def test_repository_of_another_user(self):
-        with mock.patch.dict(git.ENV, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):
+        # without the system and user settings: they can trust every folder, as on GitHub's Ubuntu machines
+        with mock.patch.dict(git.ENV, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull):
             with self.assertRaisesRegex(NotARepo, "safe.directory"):
                 Repo(self.make("clean"))
 
