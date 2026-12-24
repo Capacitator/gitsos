@@ -634,6 +634,31 @@ class Fixes(helpers.SandboxCase):
             run(repo, "rebase", "-q", "-i", "main", todo="-e '2s/^pick/squash/' -e '/Part c/d'")
             return ["Part c"]
 
+        def work_in_a_pushed_commit(repo):
+            run(repo, "push", "-q", "origin", "work")
+            commit(repo, "a.py", "a\nmuch more\n", "fixup! Part a")
+            run(repo, "rebase", "-q", "-i", "--autosquash", "main")
+            run(repo, "switch", "-q", "main")
+            run(repo, "branch", "-qD", "work")
+            return ["Part b"]
+
+        def amend_a_pushed_commit(repo):
+            run(repo, "push", "-q", "origin", "work")
+            commit(repo, "b.py", "b\nmuch more\n", "Part b", "--amend")
+            run(repo, "switch", "-q", "main")
+            run(repo, "branch", "-qD", "work")
+            return ["Part b"]
+
+        def picked_by_hand(repo):
+            run(repo, "switch", "-q", "main")
+            commit(repo, "b.py", "old\n", "Old b")
+            run(repo, "cherry-pick", "work", check=False)
+            sandbox.write(repo, "b.py", "old\nmade to fit\n")
+            run(repo, "add", "b.py")
+            run(repo, "commit", "-q", "--no-edit")
+            run(repo, "reset", "-q", "--hard", "HEAD~1")
+            return ["Part b"]
+
         def rebase_undone(repo):
             run(repo, "switch", "-q", "main")
             commit(repo, "m.py", "m\n", "On main")
@@ -648,7 +673,7 @@ class Fixes(helpers.SandboxCase):
             run(repo, "reset", "-q", "--hard", "HEAD~2")
             return []
 
-        for case in (squash_and_drop, rebase_undone, picked_and_undone):
+        for case in (squash_and_drop, work_in_a_pushed_commit, amend_a_pushed_commit, picked_by_hand, rebase_undone, picked_and_undone):
             with self.subTest(case.__name__):
                 repo = self.make("clean")
                 run(repo, "switch", "-q", "-c", "work")

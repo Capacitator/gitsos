@@ -464,18 +464,38 @@ class Repo:
                 return sha[:n]
         return sha
 
-    def reachable_subjects(self) -> set:
-        """(subject, author and date) of recent commits on any branch, and (subject, first parent) of those on this one.
+    def reachable_subjects(self) -> dict:
+        """(subject, author and date) of recent commits on any branch, and (subject, first parent) of those on this one,
+        each with the time it was made and the id of the newest.
         A subject alone, such as "wip" or "fix", says nothing: work that is really lost can have the same one."""
-        found = set()
+        found = {}
         for n, where in (300, ["HEAD"]), (1000, ["--branches", "--remotes"]):
-            for ln in (self.g("log", "-n", str(n), "--format=" + ORIGIN + "%x1f%s", *where, "--") or "").split("\n"):
-                f = ln.split("\x1f", 5)
-                if len(f) == 6:
-                    found.add((f[5], "\x1f".join(f[2:5])))
-                    if n == 300:
-                        found.add((f[5], f[0].split(" ")[0]))
+            for ln in (self.g("log", "-n", str(n), "--format=" + ORIGIN + "%x1f%ct%x1f%H%x1f%s", *where, "--") or "").split("\n"):
+                f = ln.split("\x1f", 7)
+                if len(f) == 8:
+                    for key in [(f[7], "\x1f".join(f[2:5]))] + ([(f[7], f[0].split(" ")[0])] if n == 300 else []):
+                        found[key] = max(found.get(key, (0, "")), (int(f[5]), f[6]))
         return found
+
+    def _same_changes(self, lost, copies) -> bool:
+        """True when each of the commits `lost` has a copy that changes the same lines, as after a rebase that was undone.
+        The other way round, a copy that is older than the lost commit can miss the work that went into it later."""
+        def changes(shas):
+            out = run_raw(self.top, "log", *DIFF_OPTS, "--no-show-signature", "--no-walk", "-p", "-U0",
+                          "--format=%x01%H%x1f%an%x1f%ae%x1f%at%x1f%s", *shas, "--")[1]
+            got = {}
+            for part in out.split(b"\x01")[1:]:
+                head, _, diff = part.partition(b"\n")
+                sha, _, key = head.decode("utf-8", "surrogateescape").partition("\x1f")
+                who, _, subj = key.rpartition("\x1f")
+                got[sha] = (subj, who), [ln for ln in diff.split(b"\n") if ln[:1] in (b"+", b"-", b"B", b"n", b"d")]
+            return got
+
+        pairs = [(copies.get(key, (0, ""))[1], diff) for key, diff in changes(lost).values()]
+        if not all(sha for sha, _ in pairs):
+            return False
+        theirs = changes({sha for sha, _ in pairs})
+        return all(theirs.get(sha, (None, None))[1] == diff for sha, diff in pairs)
 
     def _kept_by_rebase(self, tip: str) -> bool:
         """True when a rebase began at `tip` and kept each commit, maybe with another message or squashed.
@@ -501,18 +521,19 @@ class Repo:
         out = self.g("log", "-n", str(n), "--format=%P", "HEAD") or ""
         return set(out.split())
 
-    def reachable_origins(self, n: int = 1000) -> set:
-        """(first parent, author and date) and (first parent, tree) of recent commits on any branch.
+    def reachable_origins(self, n: int = 1000) -> dict:
+        """(first parent, author and date) and (first parent, tree) of recent commits on any branch, with the newest time.
 
         Amending or rewording a commit keeps the first pair; undoing it and committing the same files again keeps
         the second. A lost commit that shares either pair was replaced, not lost.
         """
-        out = self.g("log", "-n", str(n), "--format=" + ORIGIN, "HEAD", "--branches", "--remotes", "--") or ""
-        found = set()
+        out = self.g("log", "-n", str(n), "--format=%ct%x1f" + ORIGIN, "HEAD", "--branches", "--remotes", "--") or ""
+        found = {}
         for ln in out.split("\n"):
-            parents, _, rest = ln.partition("\x1f")
-            tree, _, who = rest.partition("\x1f")
-            found |= {(parents.split(" ")[0], who), (parents.split(" ")[0], tree)}
+            f = ln.split("\x1f", 3)
+            for key in f[2:]:
+                key = (f[1].split(" ")[0], key)
+                found[key] = max(found.get(key, 0), int(f[0]))
         return found
 
     # -- squash merges ---------------------------------------------------
@@ -659,9 +680,9 @@ class Repo:
         tips = [c for c in cands if c in graph]
         if not tips:
             return []
-        rc, out, _ = run(self.cwd, "log", "--no-show-signature", "--no-walk", "--stdin", "--format=%H%x1f" + ORIGIN + "%x1f%s",
+        rc, out, _ = run(self.cwd, "log", "--no-show-signature", "--no-walk", "--stdin", "--format=%H%x1f" + ORIGIN + "%x1f%ct%x1f%s",
                          stdin="\n".join(tips) + "\n")
-        about = {f[0]: f[1:] for f in (ln.split("\x1f", 6) for ln in out.split("\n")) if len(f) == 7}
+        about = {f[0]: f[1:] for f in (ln.split("\x1f", 7) for ln in out.split("\n")) if len(f) == 8}
         copies = self.reachable_subjects()
         siblings, origins = self.reachable_parents(), self.reachable_origins()
         amended = {old.sha for new, old in zip(log, log[1:]) if new.action.startswith("commit (amend)")}
@@ -675,9 +696,10 @@ class Repo:
                 continue  # an earlier commit of a branch that was squash-merged
             if not include_copies and t in amended:
                 continue  # the new version is on a branch, or is a tip of its own
-            parents, tree, *who, subj = about.get(t, [""] * 6)
-            parents, who = parents.split(), "\x1f".join(who)
-            if not include_copies and ((subj, who) in copies or (subj, (parents + [""])[0]) in copies):
+            parents, tree, *who, made, subj = about.get(t, [""] * 7)
+            parents, who, made = parents.split(), "\x1f".join(who), int(made or 0)
+            copy = max(copies.get((subj, key), (-1, "")) for key in (who, (parents + [""])[0]))
+            if not include_copies and copy[1] and (copy[0] >= made or len(skipped) > 50 or self._same_changes(sorted(back(t))[:100], copies)):
                 skipped.append(t)
                 continue  # almost always the old copy of a rebased or amended commit
             idx = next(i for i, e in enumerate(log) if e.sha == t)
@@ -685,7 +707,7 @@ class Repo:
             n = len(back(t))
             if not include_copies and n == 1 and parents:
                 # A sibling alone proves nothing: other work can start from the same parent.
-                if (parents[0], who) in origins or (parents[0], tree) in origins:
+                if origins.get((parents[0], who), -1) >= made or (parents[0], tree) in origins:
                     continue  # amended, reworded in a rebase, or committed again
                 if len(parents) > 1 and parents[0] in siblings:
                     continue  # a merge that was undone; both sides still exist
