@@ -53,6 +53,22 @@ def batches(files: List[str], size: int = 8) -> List[str]:
     return [" ".join(qpath(f) for f in files[i:i + size]) for i in range(0, len(files), size)]
 
 
+def in_the_way(r: Repo, target: str, verb: str = "copy") -> List[Step]:
+    """A first step for commands that check out `target`, when that would destroy files such as .env."""
+    files = r.overwritten_by(target)
+    if not files:
+        return []
+    what = ", ".join(files[:5]) + (" and %d more" % (len(files) - 5) if len(files) > 5 else "")
+    return [Step(None, "first %s %s somewhere else: .gitignore lists it, so git does not protect it, and a file with that name "
+                       "is about to take its place" % (verb, what))]
+
+
+def switch(r: Repo, args: str, target: str, note: str = "") -> List[Step]:
+    """`git switch`, which also overwrites ignored files unless told not to."""
+    move = in_the_way(r, target, "move")
+    return move + [Step("git switch " + ("--no-overwrite-ignore " if move else "") + args, note)]
+
+
 def ago(seconds: float) -> str:
     s = max(0, int(seconds))
     for unit, n in (("day", 86400), ("hour", 3600), ("minute", 60)):
@@ -237,7 +253,7 @@ def detached_head(r: Repo) -> List[Finding]:
         prev = None
     back = []
     if prev and r.ok("rev-parse", "-q", "--verify", "refs/heads/" + prev):
-        back = [Step("git switch " + names(prev), "go back to your branch")]
+        back = switch(r, names(prev), "refs/heads/" + prev, "go back to your branch")
     if unique:
         why = ("You are on a 'detached HEAD': not on any branch. You have %d commit%s here that no branch "
                "knows about. If you switch away now, they become hard to find." % (unique, "" if unique == 1 else "s"))
@@ -451,10 +467,10 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
         what = "switched branch"
         old = a[len("checkout: moving from "):].split(" to ")[0]
         if r.ok("rev-parse", "-q", "--verify", "refs/heads/" + old):
-            opts = [Option("back", "Go back to where you were", SAFE, [Step("git switch -")])]
+            opts = [Option("back", "Go back to where you were", SAFE, switch(r, "-", "refs/heads/" + old))]
         elif old == prev:  # it was a detached HEAD, which `git switch -` refuses
             opts = [Option("back", "Go back to where you were (not on a branch)", SAFE,
-                           [Step("git switch --detach " + p7)])]
+                           switch(r, "--detach " + p7, p7))]
         else:
             return []  # that branch is deleted
     elif a.startswith("cherry-pick") or a.startswith("revert"):

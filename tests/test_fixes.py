@@ -187,6 +187,41 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "last-action"), o.key)
         self.assertEqual(read(os.path.join(repo, "conf")), "old\n")
 
+    def ignored_file(self, repo):
+        """main ignores .env; branch "team" has a file with that name. Leaves you on main, with your own .env."""
+        sandbox.commit(repo, ".gitignore", ".env\n", "Ignore .env")
+        self.g(repo, "switch", "-q", "-c", "team")
+        sandbox.write(repo, ".env", "TEAM\n")
+        self.g(repo, "add", "-f", ".env")
+        self.g(repo, "commit", "-q", "-m", "Add a shared .env")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.write(repo, ".env", "MY SECRET\n")
+
+    def check_switch(self, repo, fid, key):
+        env = os.path.join(repo, ".env")
+        o = next(o for o in self.get(repo, fid).options if o.key == key)
+        self.assertIn(".env", o.steps[0].note)
+        with self.assertRaises(AssertionError):  # git refuses while the file is there
+            self.run_option(repo, self.get(repo, fid), key)
+        self.assertEqual(read(env), "MY SECRET\n")
+        os.rename(env, env + ".mine")
+        self.run_option(repo, self.get(repo, fid), key)
+        self.assertEqual((read(env), read(env + ".mine")), ("TEAM\n", "MY SECRET\n"))
+
+    def test_switch_back_does_not_overwrite_an_ignored_file(self):
+        repo = self.make("clean")
+        self.ignored_file(repo)
+        self.check_switch(repo, "last-action", "back")
+
+    def test_leaving_a_detached_head_does_not_overwrite_an_ignored_file(self):
+        repo = self.make("clean")
+        self.ignored_file(repo)
+        os.remove(os.path.join(repo, ".env"))
+        self.g(repo, "switch", "-q", "team")
+        self.g(repo, "switch", "-q", "--detach", "main")
+        sandbox.write(repo, ".env", "MY SECRET\n")
+        self.check_switch(repo, "detached-head", "back")
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")

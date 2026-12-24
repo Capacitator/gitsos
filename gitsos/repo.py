@@ -254,6 +254,23 @@ class Repo:
         _, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", "--diff-filter=D", "-z", old, "HEAD", "--")
         return sum(os.path.lexists(os.path.join(self.top, f)) for f in out.split("\0") if f)
 
+    def overwritten_by(self, target: str) -> List[str]:
+        """Files that git replaces without asking when it goes from HEAD to `target`: the new commit has them, HEAD does
+        not, and the ones in the folder are listed in .gitignore. git only protects untracked files that are not."""
+        # resolved first: the name can come from a file in .git, and `git diff --output=x` would write a file
+        sha = self.g("rev-parse", "-q", "--verify", target + "^{commit}")
+        if not sha:
+            return []
+        rc, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", "--diff-filter=A", "-z", "HEAD", sha, "--")
+        here = [f for f in out.split("\0") if f and os.path.lexists(os.path.join(self.top, f))] if rc == 0 else []
+        found = []
+        for i in range(0, len(here), 200):  # Windows allows about 32,000 characters in a command
+            out = run(self.top, "status", "--porcelain=v1", "-z", "--no-renames", "--ignored=matching", "--untracked-files=all",
+                      "--", *(":(top,literal)" + f for f in here[i:i + 200]))[1]
+            gone = [e[3:] for e in out.split("\0") if e.startswith("!! ")]  # "secrets/" when the whole folder is ignored
+            found += [f for f in here[i:i + 200] if any(f == g.rstrip("/") or g.endswith("/") and f.startswith(g) for g in gone)]
+        return [self.from_here(f) for f in found]
+
     def rebase_progress(self):
         """(step, total, onto-branch, branch being rebased) or None."""
         for d, cur, tot in (("rebase-merge", "msgnum", "end"), ("rebase-apply", "next", "last")):
