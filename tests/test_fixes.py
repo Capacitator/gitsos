@@ -525,7 +525,9 @@ class Fixes(helpers.SandboxCase):
                 sandbox.write(repo, name, old + "# staged\n")
                 self.g(repo, "add", name)
                 sandbox.write(repo, name, old + "# in the folder\n")
-                self.run_option(repo, self.get(repo, "diverged"), option)
+                f = self.get(repo, "diverged")
+                self.assertTrue(all("`git stash pop --index`" in o.steps[0].note for o in f.options[:2]))
+                self.run_option(repo, f, option)
                 self.g(repo, "stash", "pop", "-q", "--index")
                 self.assertIn("# staged", self.g(repo, "show", ":" + name))
                 self.assertIn("# in the folder", read(os.path.join(repo, name)))
@@ -545,6 +547,22 @@ class Fixes(helpers.SandboxCase):
                     self.g(repo, "stash", "pop", "-q", "--index")
                     self.assertEqual(self.g(repo, "ls-files", "-s", "--", name), before)
                     self.assertEqual(read(os.path.join(repo, "new")), "NEW\n")
+
+    def test_rebase_says_that_it_leaves_out_merge_commits(self):
+        repo = self.make("diverged")
+        self.assertNotIn("merge commit", self.get(repo, "diverged").options[0].steps[-1].note)
+        self.g(repo, "switch", "-qc", "topic")
+        sandbox.commit(repo, "topic.py", "x\n", "Topic")
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, "merge", "-q", "--no-ff", "--no-edit", "topic")
+        self.assertIn("leaves out your merge commit,", self.get(repo, "diverged").options[0].steps[-1].note)
+
+    def test_main_that_follows_a_branch_here_is_not_unpushed(self):
+        repo = self.make("wrong-branch")
+        self.assertIn("commits-on-main", self.ids(repo))
+        self.g(repo, "branch", "-q", "base", "main~2")
+        self.g(repo, "branch", "-q", "--set-upstream-to=base")
+        self.assertNotIn("commits-on-main", self.ids(repo))
 
     def test_pull_with_a_folder_where_a_file_was(self):
         repo = self.make("diverged")

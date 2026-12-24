@@ -452,7 +452,10 @@ def pulls(r: Repo, note: str = "", more: str = ""):
     stash = [Step("git add -- " + b, "git cannot stash a file after `git add -N`") for b in batches(r.promised)] + [
         Step("git stash", "a pull does not start, or forgets what is staged, while something is; `git stash pop --index` "
                           "brings everything back when the pull is done")] if staged else []
-    rebase = stash + [Step("git pull --rebase" + (" --autostash" if dirty and not staged else ""), note)]
+    merges = r.g("rev-list", "--merges", "--count", "@{u}..HEAD")
+    rebase = stash + [Step("git pull --rebase" + (" --autostash" if dirty and not staged else ""), note + (
+        "" if merges in (None, "0") else "; leaves out your merge commit%s, with any conflict you resolved in %s" % (
+            ("", "it") if merges == "1" else ("s", "them"))))]
     merge = stash + [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else "") + more, note)]
     return rebase, merge
 
@@ -551,7 +554,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
 
 # ------------------------------------------------------------------ tips
 def wrong_branch(r: Repo) -> List[Finding]:
-    if r.operation or r.branch not in DEFAULT_BRANCHES:
+    if r.operation or r.branch not in DEFAULT_BRANCHES or not r.upstream_push:  # it can follow a branch in this repository
         return []
     ab = r.ahead_behind()
     if not ab or ab[0] == 0 or ab[1] != 0:

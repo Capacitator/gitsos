@@ -32,7 +32,8 @@ Quiet by design: an in-progress rebase does not also report a "detached HEAD" or
 commit that is already pushed produces no tip; old copies from amend/rebase are not "lost".
 A commit counts as an old copy when it was amended according to the reflog, or when a commit you still have has the same
 subject plus the same author and author date or the same parent, or the same parent plus the same author and author date, or
-the same parent and the same files.
+the same parent and the same files. All commits of a branch count as old copies when the reflog shows that it was rebased and
+that none of them was left out.
 A deleted branch is treated as merged in two cases: every file it changed is exactly the same in `HEAD` now, or one commit on
-the current branch, its upstream or `main`/`master` makes exactly the same change as the whole branch. Anything less, such as
+the current branch, its upstream or `main`/`master` (the newest 2,000) makes exactly the same change as the whole branch. Anything less, such as
 a squash that was edited on the way in and has different contents, is still reported. Use `--include-copies` to see all.
