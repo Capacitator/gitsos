@@ -525,6 +525,22 @@ class SquashMerged(helpers.SandboxCase):
         os.mkdir(sub)
         self.assertNotIn("lost-commits", self.ids(sub))
 
+    def test_only_the_newest_copies_are_compared(self):
+        """A lost commit with 60 old copies on top of it: that many comparisons would take seconds."""
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "--detach", "HEAD~1")
+        sandbox.commit(repo, "lost.py", "x\n", "Really lost")
+        self.g(repo, "commit", "-q", "--amend", "--no-edit", "--date", "2026-01-01T03:04:05+0000")
+        # same subject, person and date: all 60 look like old copies of the one on main
+        wip = ("commit", "-q", "--allow-empty", "-m", "wip", "--date", "2026-01-02T03:04:05+0000")
+        for _ in range(60):
+            self.g(repo, *wip)
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, *wip)
+        with mock.patch.object(Repo, "squashed_into", autospec=True, return_value=None) as compared:
+            self.assertEqual([t["subject"] for t in Repo(repo).lost_tips()], ["Really lost"])
+        self.assertLess(compared.call_count, 8)
+
     def test_quiet_when_only_the_server_has_the_squash(self):
         repo = self.make("squash-merged-pr")
         self.g(repo, "reset", "-q", "--hard", "HEAD~2")

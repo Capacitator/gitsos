@@ -589,7 +589,12 @@ class Repo:
             return []
         graph = self._lost = {ln.split()[0]: ln.split()[1:] for ln in out.splitlines()}
 
-        @functools.lru_cache(maxsize=None)
+        children = {}
+        for sha, parents in graph.items():
+            for parent in parents:
+                children.setdefault(parent, []).append(sha)
+
+        @functools.lru_cache(maxsize=32)
         def back(sha):
             """The commit and all that came before it, as far as nothing else can reach them."""
             got, new = set(), [sha]
@@ -635,7 +640,14 @@ class Repo:
                     continue  # a merge that was undone; both sides still exist
             if not include_copies:
                 # the branch may have ended at a later commit that was skipped above as a copy
-                ends = [t] + [s for s in skipped if t in back(s)]
+                later, new = set(), [t]
+                while new:
+                    for s in children.get(new.pop(), ()):
+                        if s not in later:
+                            later.add(s)
+                            new.append(s)
+                # the newest few: comparing a commit with the main branches takes 20 ms, and there can be thousands
+                ends = [t] + [s for s in skipped if s in later][:5]
                 end = next((s for s in ends if self._changes_in_head(s, head) or self.squashed_into(s)), None)
                 if end:
                     squashed.append(end)
