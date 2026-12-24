@@ -44,6 +44,8 @@ def base(dest):
     os.makedirs(repo)
     git(dest, "init", "-q", "--bare", origin)
     git(repo, "init", "-q")
+    for d in (origin, repo):  # git before 2.28 does not know init.defaultBranch
+        git(d, "symbolic-ref", "HEAD", "refs/heads/main")
     git(repo, "remote", "add", "origin", origin)
     commit(repo, "app.py", "def greet():\n    return 'hello'\n", "Add app skeleton")
     commit(repo, "login.py", "def login(user):\n    return True\n", "Add login form")
