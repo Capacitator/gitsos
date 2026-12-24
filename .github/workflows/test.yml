@@ -6,10 +6,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.11", "3.13"]
         include:
+          # one job only: GitHub often has no free macOS machine, and then the whole run is cancelled
           - os: macos-latest
+            python: "3.13"
+          - os: ubuntu-22.04
             python: "3.9"
     steps:
       - uses: actions/checkout@v4
