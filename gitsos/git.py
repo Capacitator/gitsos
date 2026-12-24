@@ -6,12 +6,15 @@ import subprocess
 
 # GIT_OPTIONAL_LOCKS=0 stops `git status` from refreshing (writing) the index,
 # so running gitsos can never change or lock your repository.
+# GIT_ALLOW_PROTOCOL="" allows no protocol: in a partial clone (`git clone --filter`) git would otherwise
+# download missing files while we look, which writes to .git and starts the programs the remote names.
 ENV = dict(
     os.environ,
     LC_ALL="C",
     GIT_OPTIONAL_LOCKS="0",
     GIT_TERMINAL_PROMPT="0",
     GIT_PAGER="cat",
+    GIT_ALLOW_PROTOCOL="",
 )
 
 READ_ONLY_COMMANDS = {

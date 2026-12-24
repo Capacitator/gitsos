@@ -1,11 +1,14 @@
 """Every scenario is a real git repository; each must be diagnosed as described."""
 import os
+import pathlib
+import subprocess
+import sys
 import time
 import unittest
 from unittest import mock
 
 import helpers
-from gitsos import sandbox
+from gitsos import git, sandbox
 from gitsos.render import render_json, render_text
 from gitsos.repo import NotARepo, Repo
 
@@ -594,6 +597,57 @@ class EdgeCases(helpers.SandboxCase):
         self.addCleanup(os.rmdir, d)
         with self.assertRaises(NotARepo):
             Repo(d)
+
+    def cli(self, *args, **env):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        return subprocess.run([sys.executable, "-m", "gitsos", *args], cwd=root, env=dict(os.environ, **env),
+                              capture_output=True, text=True)
+
+    def test_folder_that_does_not_exist(self):
+        repo = self.make("clean")
+        for path in (os.path.join(repo, "nope"), os.path.join(repo, "app.py")):
+            p = self.cli(path)
+            self.assertEqual(p.returncode, 2)
+            self.assertIn("no such folder", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
+    def test_repository_of_another_user(self):
+        with mock.patch.dict(git.ENV, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):
+            with self.assertRaisesRegex(NotARepo, "safe.directory"):
+                Repo(self.make("clean"))
+
+    def test_output_that_cannot_show_a_name(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "\u4e2d\u6587")
+        p = self.cli(repo, PYTHONIOENCODING="cp1252")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("branch \\u4e2d\\u6587", p.stdout)
+        self.assertNotIn("?", p.stdout)  # git would read it as a wildcard in a file name
+
+    @unittest.skipIf(os.name == "nt", "Windows does not allow this name")
+    def test_folder_name_that_ends_with_a_space(self):
+        repo = self.make("reset-hard")
+        os.rename(repo, repo + " ")
+        self.assertIn("lost-commits", self.ids(repo + " "))
+
+    def test_partial_clone_downloads_nothing(self):
+        repo = self.make("clean")
+        for text in ("one\ntwo\n", "one\ntwo\nthree\n"):
+            sandbox.commit(repo, "app.py", text, "Main " + text[-6:-1])
+        self.g(repo, "push", "-q")
+        origin = self.g(repo, "remote", "get-url", "origin")
+        self.g(origin, "config", "uploadpack.allowFilter", "true")
+        partial = os.path.join(self.dest, "partial")
+        self.g(self.dest, "clone", "-q", "--filter=blob:none", pathlib.Path(origin).absolute().as_uri(), partial)
+        self.g(partial, "switch", "-q", "--no-track", "-c", "topic", "origin/main~2")
+        with mock.patch.dict(sandbox.IDENT, GIT_AUTHOR_DATE="2024-01-01T00:00:00"):
+            sandbox.commit(partial, "app.py", "mine\n", "Mine")
+        self.g(partial, "switch", "-q", "main")
+        self.g(partial, "branch", "-q", "-D", "topic")
+        packs = os.path.join(partial, ".git", "objects", "pack")
+        before = sorted(os.listdir(packs))
+        self.assertIn("lost-commits", self.ids(partial))
+        self.assertEqual(sorted(os.listdir(packs)), before)
 
     def test_repo_without_commits(self):
         import tempfile, shutil

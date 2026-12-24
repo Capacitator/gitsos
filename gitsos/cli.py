@@ -32,6 +32,10 @@ def main(argv=None) -> int:
                          "use 'list' to see the names")
     ap.add_argument("--version", action="version", version="gitsos " + __version__)
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        # Output sent to a file or pipe on Windows is often cp1252, which has no letter for many names. Not "replace":
+        # git reads "?" as a wildcard, so a pasted command could then change another file.
+        sys.stdout.reconfigure(errors="backslashreplace")
 
     if a.sandbox:
         if a.sandbox == "list":

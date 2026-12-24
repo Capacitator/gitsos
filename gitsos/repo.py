@@ -33,13 +33,17 @@ class Repo:
     def __init__(self, path: str = ".", now: Optional[float] = None):
         self.cwd = os.path.abspath(path)
         self.now = now if now is not None else time.time()
+        if not os.path.isdir(self.cwd):
+            raise NotARepo("no such folder: %s" % self.cwd)
         rc, out, err = run(self.cwd, "rev-parse", "--show-toplevel")
         if rc != 0:
+            if "safe.directory" in err:  # git refuses a repository that belongs to another user
+                raise NotARepo("git does not want to read this repository:\n" + err.strip())
             rc2, out2, _ = run(self.cwd, "rev-parse", "--is-bare-repository")
             if rc2 == 0 and out2.strip() == "true":
                 raise NotARepo("this is a bare repository (no working folder); gitsos needs a normal clone")
             raise NotARepo("not inside a git repository")
-        self.top = out.strip()
+        self.top = out.rstrip("\n")  # not strip(): a folder name can end with a space
         self.gitdir = self.g("rev-parse", "--absolute-git-dir") or os.path.join(self.top, ".git")
         # where the user is, counted from the top of the repository: "" or e.g. "src/api/"
         self.prefix = (self.g("rev-parse", "--show-prefix") or "").rstrip("/")
