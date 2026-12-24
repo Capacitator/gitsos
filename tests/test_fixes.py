@@ -5,6 +5,7 @@ with plain git that the problem is really gone and no work was lost.
 """
 import os
 import shlex
+import subprocess
 import time
 import unittest
 from unittest import mock
@@ -490,6 +491,19 @@ class Fixes(helpers.SandboxCase):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")
         self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_many_dropped_stashes_do_not_start_a_process_each(self):
+        repo = self.make("dropped-stash")
+        for i in range(12):
+            sandbox.write(repo, "app.py", "%d\n" % i)
+            self.g(repo, "stash", "push", "-q", "-m", "n%d" % i)
+        self.g(repo, "stash", "clear")
+        with mock.patch("subprocess.run", side_effect=subprocess.run) as run:
+            self.findings(repo)
+            without = run.call_count
+            found = [f for f in self.findings(repo, deep=True) if f.id == "dropped-stash"]
+            self.assertLess(run.call_count - 2 * without, 25)
+        self.assertEqual(len(found), 3)
 
     def test_abort_after_an_edit_to_a_file_that_merged_cleanly(self):
         for op in ("merge", "cherry-pick"):

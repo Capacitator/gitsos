@@ -578,21 +578,14 @@ def dangling_stashes(r: Repo) -> List[Finding]:
     rc, out, _ = run(r.cwd, "fsck", "--no-reflogs", "--unreachable", "--no-progress")
     if rc not in (0, 1):
         return []
-    found = []
     # only the newest stash has a ref of its own, so fsck also calls the older ones in the list unreachable
     kept = set((r.g("stash", "list", "--format=%H") or "").split())
-    for line in out.splitlines():
-        if line.startswith("unreachable commit "):
-            sha = line.split()[-1]
-            if sha in kept:
-                continue
-            subj = r.g("log", "-1", "--format=%ct%x1f%s", sha)
-            if not subj or "\x1f" not in subj:
-                continue
-            ts, s = subj.split("\x1f", 1)
-            parents = (r.g("log", "-1", "--format=%p", sha) or "").split()
-            if len(parents) >= 2 and (s.startswith("WIP on ") or s.startswith("On ")):
-                found.append((int(ts), sha, s))  # a stash commit has 2+ parents
+    gone = [ln.split()[-1] for ln in out.splitlines() if ln.startswith("unreachable commit ")]
+    # in a partial clone that is every commit, so ask for all of them at once; a stash commit has 2 or 3 parents
+    out = run(r.cwd, "log", "--no-show-signature", "--no-walk", "--stdin", "--min-parents=2", "--format=%ct%x1f%H%x1f%s",
+              stdin="\n".join(s for s in gone if s not in kept) + "\n")[1] if gone else ""
+    rows = [ln.split("\x1f", 2) for ln in out.split("\n")]
+    found = [(int(f[0]), f[1], f[2]) for f in rows if len(f) == 3 and f[2].startswith(("WIP on ", "On "))]
     found.sort(reverse=True)
     out_f = []
     for ts, sha, s in found[:3]:

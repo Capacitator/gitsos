@@ -411,12 +411,12 @@ class Repo:
         return found
 
     # -- squash merges ---------------------------------------------------
-    def _patch(self, a: str, b: str, context: int = 3):
+    def _patch(self, a: str, b: str, context: int = 3, paths=()):
         """The diff a..b as (text without line numbers, hunks), or None. A hunk is (file, old start, lines added).
 
         The text is the same after other commits moved the lines; _shifted() then checks they are the same lines.
         """
-        rc, out = run_raw(self.top, "diff", *DIFF_OPTS, "--submodule=short", "--full-index", "-U%d" % context, a, b, "--")
+        rc, out = run_raw(self.top, "diff", *DIFF_OPTS, "--submodule=short", "--full-index", "-U%d" % context, a, b, "--", *paths)
         if rc != 0:
             return None
         lines, hunks, index, name = [], [], b"", b""
@@ -435,9 +435,11 @@ class Repo:
                 lines.append(ln)
         return b"\n".join(lines), hunks
 
-    def _shifted(self, hunks, a: str, b: str) -> Optional[list]:
-        """Where these hunks of commit `a` start in the later commit `b`, or None."""
-        moves = self._patch(a, b, context=0)
+    def _shifted(self, hunks, a: str, b: str, files) -> Optional[list]:
+        """Where these hunks of commit `a` start in the later commit `b`, or None. `files` are the files they are in."""
+        # git quotes some names in its output, and Windows allows about 32,000 characters in a command
+        some = len(files) <= 50 and not any(f.startswith('"') for f in files)
+        moves = self._patch(a, b, 0, [":(top,literal)" + f for f in files] if some else ())
         if moves is None:
             return None
         return [(f, start + sum(d for g, s, d in moves[1] if g == f and s < start)) for f, start, _ in hunks]
@@ -474,7 +476,7 @@ class Repo:
                 got = self._patch(sha + "^", sha)
                 # equal text can still be an edit to another copy of the same lines, so the place must match too
                 if want and got and want[0] == got[0] and \
-                        [h[:2] for h in got[1]] == self._shifted(want[1], fork, sha + "^"):
+                        [h[:2] for h in got[1]] == self._shifted(want[1], fork, sha + "^", files):
                     return sha
         return None
 

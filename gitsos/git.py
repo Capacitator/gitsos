@@ -66,11 +66,11 @@ def command(cwd, args):
     return ["git", *NO_PROGRAMS, *(no_filters(cwd) if args[0] in ("status", "diff") else ()), *args]
 
 
-def run(cwd, *args):
+def run(cwd, *args, stdin=""):
     """Run `git <args>` in cwd; return (returncode, stdout, stderr)."""
     try:
         p = subprocess.run(
-            command(cwd, args), cwd=cwd, env=ENV, capture_output=True,
+            command(cwd, args), cwd=cwd, env=ENV, capture_output=True, input=stdin,
             encoding="utf-8" if os.name == "nt" else None, text=True, errors="replace"
         )
     except FileNotFoundError:
