@@ -561,6 +561,28 @@ class Fixes(helpers.SandboxCase):
                 self.assertIn("conf", note)
                 self.assertTrue(os.path.lexists(path) and not os.path.isdir(path))
 
+    def test_a_folder_of_ignored_files_where_git_needs_a_file(self):
+        repo = self.make("clean")
+        sandbox.commit(repo, ".gitignore", "*.env\n", "Ignore keys")
+        self.g(repo, "switch", "-qc", "team")
+        sandbox.commit(repo, "conf", "TEAM\n", "Add conf")
+        self.g(repo, "switch", "-q", "main")
+        os.mkdir(os.path.join(repo, "conf"))
+        sandbox.write(repo, "conf/a.env", "MY SECRET\n")
+        self.assertIn("conf", next(o for o in self.get(repo, "last-action").options if o.key == "back").steps[0].note)
+
+    def test_undo_warns_about_an_ignored_file_where_a_folder_was(self):
+        repo = self.make("clean")
+        os.mkdir(os.path.join(repo, "d"))
+        sandbox.commit(repo, "d/app", "x\n", "Add d")
+        self.g(repo, "switch", "-qc", "team")
+        self.g(repo, "rm", "-q", "d/app")
+        sandbox.commit(repo, ".gitignore", "d\n", "Ignore d")
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, "merge", "-q", "team")
+        sandbox.write(repo, "d", "MY SECRET\n")
+        self.assertIn("1 file", str(self.get(repo, "last-action").options[0]))
+
     def test_no_shared_commit(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "--orphan", "new")

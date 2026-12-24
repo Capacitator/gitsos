@@ -351,9 +351,9 @@ class Repo:
         return sha, subject, len(rows) - 1
 
     def removed_but_here(self, old: str) -> int:
-        """How many files of the commit `old` are not in HEAD but do exist in the folder."""
+        """How many files of the commit `old` are not in HEAD, but something in the folder is in their place."""
         _, out, _ = run(self.top, "diff", *DIFF_OPTS, "--name-only", "--diff-filter=D", "-z", old, "HEAD", "--")
-        return sum(os.path.lexists(os.path.join(self.top, f)) for f in out.split("\0") if f)
+        return len({self._in_place_of(f) for f in out.split("\0")} - {""})
 
     def overwritten_by(self, target: str) -> List[str]:
         """Files that git replaces without asking when it goes from HEAD to `target`: the new commit has them, HEAD does
@@ -369,7 +369,8 @@ class Repo:
             out = run(self.top, "status", "--porcelain=v1", "-z", "--no-renames", "--ignored=matching", "--untracked-files=all",
                       "--", *(":(top,literal)" + f for f in here[i:i + 200]))[1]
             gone = [e[3:] for e in out.split("\0") if e.startswith("!! ")]  # "secrets/" when the whole folder is ignored
-            found += [f for f in here[i:i + 200] if any(f == g.rstrip("/") or g.endswith("/") and f.startswith(g) for g in gone)]
+            found += [f for f in here[i:i + 200] if any(
+                f == g.rstrip("/") or g.endswith("/") and f.startswith(g) or g.startswith(f + "/") for g in gone)]
         return [self.from_here(f) for f in found]
 
     def _in_place_of(self, path: str) -> str:
