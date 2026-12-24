@@ -53,7 +53,7 @@ def no_filters(cwd):
     opts = []
     for name in sorted({key[len("filter."):].rpartition(".")[0] for key, value in here.items()
                         if value not in [o.get(key) for o in own]}):
-        if "=" in name:  # `git -c` cannot name it
+        if "=" in name or "\ufffd" in name:  # `git -c` cannot name it, or we cannot because it is not UTF-8
             raise Refused("this repository has its own filter program with a strange name ('%s'), and git would start it.\n"
                           "Look at .git/config before you run git here." % name)
         opts += ["-c", "filter.%s.clean=" % name, "-c", "filter.%s.process=" % name, "-c", "filter.%s.required=false" % name]

@@ -355,15 +355,20 @@ class Fixes(helpers.SandboxCase):
                 self.assertEqual([o.key for o in self.get(repo, "diverged").options], ["rebase", "merge"])
 
     def test_never_offers_to_overwrite_main_from_a_feature_branch(self):
-        repo = self.make("clean")
-        self.g(repo, "switch", "-q", "-c", "fix", "origin/main")
-        self.g(repo, "commit", "-q", "--amend", "-m", "Add better tests")
-        before = self.g(repo, "rev-parse", "origin/main")
-        f = self.get(repo, "rewritten-after-push")
-        self.assertEqual([o.key for o in f.options], ["own-branch", "server"])
-        self.run_option(repo, f, "own-branch")
-        self.assertEqual(self.g(repo, "rev-parse", "origin/main"), before)
-        self.assertEqual(self.g(repo, "rev-parse", "origin/fix"), self.g(repo, "rev-parse", "HEAD"))
+        for main in ("main", "develop"):
+            with self.subTest(main):
+                repo = self.make("clean")
+                if main == "develop":  # what `git clone` notes down when the server's default branch has another name
+                    self.g(repo, "push", "-q", "origin", "main:develop")
+                    self.g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+                self.g(repo, "switch", "-q", "-c", "fix", "origin/" + main)
+                self.g(repo, "commit", "-q", "--amend", "-m", "Add better tests")
+                before = self.g(repo, "rev-parse", "origin/" + main)
+                f = self.get(repo, "rewritten-after-push")
+                self.assertEqual([o.key for o in f.options], ["own-branch", "server"])
+                self.run_option(repo, f, "own-branch")
+                self.assertEqual(self.g(repo, "rev-parse", "origin/" + main), before)
+                self.assertEqual(self.g(repo, "rev-parse", "origin/fix"), self.g(repo, "rev-parse", "HEAD"))
 
     def test_going_back_to_the_server_names_newer_commits(self):
         repo = self.make("rewritten-after-push")

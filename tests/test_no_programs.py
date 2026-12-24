@@ -57,6 +57,13 @@ class NoPrograms(helpers.SandboxCase):
                     self.look(repo)
                     self.assertFalse(os.path.exists(marker))
 
+    def test_filter_with_a_name_that_is_not_text(self):
+        repo = self.make("clean")
+        with open(os.path.join(repo, ".git", "config"), "ab") as f:
+            f.write(b'[filter "\xff"]\n\tclean = cat\n')
+        with self.assertRaises(Refused):
+            self.look(repo)
+
     def test_filter_that_cannot_be_switched_off(self):
         repo = self.make("clean")
         self.g(repo, "config", "filter.a=b.clean", "cat")

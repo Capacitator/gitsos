@@ -325,7 +325,8 @@ def unresolved(r: Repo) -> List[Finding]:
         "unresolved", STUCK, "%d file%s with an unresolved conflict" % (len(files), "" if len(files) == 1 else "s"),
         "No merge or rebase is waiting, but git refuses to commit or switch until this is solved. It can come from "
         "`git merge --squash`, `git cherry-pick -n`, `git apply --3way`, `git checkout -m` or a stash that is gone. In the "
-        "files, the part after <<<<<<< is what you had and the part after ======= is what came in.",
+        "files, the part after <<<<<<< is what you had and the part after ======= is what came in. Only after "
+        "`git checkout -m` it is the other way round: what you had is the part that ends with >>>>>>> local.",
         [Option("resolve", "Resolve the conflict, then commit as usual", SAFE, resolve_steps(r, files)),
          Option("undo", "Or give up: put the files back as they are in your last commit", LOSES,
                 [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away; edits in "
@@ -403,9 +404,10 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
 
 
 def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
-    """Force push over the commit `old`, but never from a feature branch over main."""
+    """Force push over the commit `old`, but never from a feature branch over main, or what the server calls its main branch."""
     remote, name = dest
-    if name in DEFAULT_BRANCHES and name != r.branch:  # made with `git switch -c feature origin/main`
+    main = r.g("symbolic-ref", "-q", "refs/remotes/%s/HEAD" % remote)
+    if (name in DEFAULT_BRANCHES or main == "refs/remotes/%s/%s" % (remote, name)) and name != r.branch:  # made with `git switch -c feature origin/main`
         return Option("own-branch", "Push your version to a branch of its own; '%s' on the server stays as it is" % name, SAFE,
                       [Step("git push -u " + names(remote, pushed(r.branch)))])
     # Name everything: a bare --force-with-lease trusts the last fetch, which editors do in the background,

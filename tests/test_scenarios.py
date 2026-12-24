@@ -87,7 +87,11 @@ class Diagnosis(helpers.SandboxCase):
                 if cmd[0] == "checkout":
                     sandbox.write(repo, "app.py", "def greet():\n    return 'edited'\n")
                 sandbox.git(repo, *cmd, check=False)
-                self.assertEqual(self.ids(repo), ["unresolved"])
+                # newer versions of git keep a stash for `checkout -m`
+                self.assertIn(self.ids(repo), (["unresolved"], ["stash-conflict"]) if cmd[0] == "checkout" else (["unresolved"],))
+                if cmd[0] == "checkout" and "unresolved" in self.ids(repo):
+                    text = pathlib.Path(repo, "app.py").read_text()
+                    self.assertIn("'edited'", text.split("=======")[1].split(">>>>>>> local")[0])
         self.assertNotIn("unresolved", self.ids(self.make("merge-conflict")))
         self.assertNotIn("unresolved", self.ids(self.make("stash-conflict")))
 
