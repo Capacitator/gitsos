@@ -67,6 +67,10 @@ def in_the_way(r: Repo, target: str, verb: str = "copy") -> List[Step]:
 
 def switch(r: Repo, args: str, target: str, note: str = "") -> List[Step]:
     """`git switch`, which also overwrites ignored files unless told not to."""
+    there = r.other_worktree(target) if target.startswith("refs/") else ""
+    if there:
+        return [Step(None, "'%s' is open in another folder (a git worktree), and git does not open a branch twice. Go on there: %s"
+                     % (target[len("refs/heads/"):], there))]
     move = in_the_way(r, target, "move")
     return move + [Step("git switch " + ("--no-overwrite-ignore " if move else "") + args, note)]
 

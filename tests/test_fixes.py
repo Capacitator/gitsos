@@ -500,6 +500,16 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, f, "deepen")
         self.assertIn("both moved on", self.get(repo, "diverged").title)
 
+    def test_branch_that_is_open_in_another_worktree(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-qc", "feat")
+        self.g(repo, "switch", "-q", "--detach")
+        there = os.path.join(self.dest, "there")
+        self.g(repo, "worktree", "add", "-q", there, "feat")
+        text = str(self.get(repo, "detached-head"))
+        self.assertIn("worktree", text)
+        self.assertNotIn("git switch feat", text)
+
     def test_local_upstream_is_not_called_the_server(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "topic", "--track", "main")

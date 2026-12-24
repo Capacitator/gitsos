@@ -253,6 +253,11 @@ class Repo:
         files = [self.from_here(f) for f in out.rstrip("\0").split("\0")] if out else []
         return files or self.status["conflicted"]
 
+    def other_worktree(self, ref: str) -> str:
+        """The folder where this branch is checked out, if that is another one than this: git does not check it out twice."""
+        path = self.g("for-each-ref", "--format=%(worktreepath)", "--", ref) or ""
+        return "" if not path or os.path.exists(path) and os.path.samefile(path, self.top) else path
+
     def without_markers(self, files: List[str]) -> List[str]:
         """Conflicted files that exist but have no <<<<<<< line: git cannot merge a binary file or a symlink, and leaves
         one version there. Or the user has fixed them already."""
