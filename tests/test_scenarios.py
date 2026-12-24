@@ -329,6 +329,47 @@ class Diagnosis(helpers.SandboxCase):
                 sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
                 self.assertNotIn("lost-commits", self.ids(repo))
 
+    def feature_and_main(self):
+        """Two commits on `feature`, made a day apart as in real life, and one on main that they do not have."""
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        for i, name in enumerate(("One", "Two", "Three")):
+            sandbox.write(repo, name + ".py", name + "\n")
+            self.g(repo, "add", name + ".py")
+            self.g(repo, "commit", "-qm", name, "--date=2023-01-0%dT00:00:00" % (i + 1))
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "docs.md", "# docs\n", "Add docs")
+        self.g(repo, "switch", "-q", "feature")
+        return repo
+
+    def test_a_rebased_branch_that_still_exists_is_quiet(self):
+        for todo in ("", "s/^pick/reword/", "2s/^pick/fixup/", "2s/^pick/squash/"):
+            for leave in (False, True):
+                with self.subTest(todo, leave=leave):
+                    repo = self.feature_and_main()
+                    with mock.patch.dict(sandbox.IDENT, {"GIT_SEQUENCE_EDITOR": "sed -i.bak '%s'" % todo,
+                                                         "GIT_EDITOR": "sed -i.bak '1s/^/New /'"}):
+                        self.g(repo, "rebase", "-q", "-i", "main")
+                    if leave:
+                        self.g(repo, "switch", "-q", "main")
+                    self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_a_commit_dropped_in_a_rebase_is_found(self):
+        for todo in ("2d", "2d;s/^pick/reword/", "2d;3s/^pick/fixup/", "3d"):
+            with self.subTest(todo):
+                repo = self.feature_and_main()
+                with mock.patch.dict(sandbox.IDENT, {"GIT_SEQUENCE_EDITOR": "sed -i.bak '%s'" % todo,
+                                                     "GIT_EDITOR": "sed -i.bak '1s/^/New /'"}):
+                    self.g(repo, "rebase", "-q", "-i", "main")
+                self.assertIn("lost-commits", self.ids(repo))
+
+    def test_a_branch_made_into_one_commit_is_quiet_from_main(self):
+        repo = self.feature_and_main()
+        self.g(repo, "reset", "-q", "--soft", self.g(repo, "merge-base", "main", "HEAD"))
+        self.g(repo, "commit", "-qm", "All in one")
+        self.g(repo, "switch", "-q", "main")
+        self.assertNotIn("lost-commits", self.ids(repo))
+
     def test_undone_merge_is_quiet(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "feature")

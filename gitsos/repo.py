@@ -1,9 +1,11 @@
 """Reads the current state of a repository. Never writes."""
 from __future__ import annotations
 
+import collections
 import functools
 import os
 import posixpath
+import re
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional
@@ -462,16 +464,38 @@ class Repo:
                 return sha[:n]
         return sha
 
-    def reachable_subjects(self, n: int = 300) -> set:
-        """(subject, author and date) and (subject, first parent) of recent commits. A subject alone, such as "wip"
-        or "fix", says nothing: work that is really lost can have the same one."""
-        out = self.g("log", "-n", str(n), "--format=" + ORIGIN + "%x1f%s", "HEAD") or ""
+    def reachable_subjects(self) -> set:
+        """(subject, author and date) of recent commits on any branch, and (subject, first parent) of those on this one.
+        A subject alone, such as "wip" or "fix", says nothing: work that is really lost can have the same one."""
         found = set()
-        for ln in out.split("\n"):
-            f = ln.split("\x1f", 5)
-            if len(f) == 6:
-                found |= {(f[5], "\x1f".join(f[2:5])), (f[5], f[0].split(" ")[0])}
+        for n, where in (300, ["HEAD"]), (1000, ["--branches", "--remotes"]):
+            for ln in (self.g("log", "-n", str(n), "--format=" + ORIGIN + "%x1f%s", *where, "--") or "").split("\n"):
+                f = ln.split("\x1f", 5)
+                if len(f) == 6:
+                    found.add((f[5], "\x1f".join(f[2:5])))
+                    if n == 300:
+                        found.add((f[5], f[0].split(" ")[0]))
         return found
+
+    def _kept_by_rebase(self, tip: str, lost) -> bool:
+        """True when a rebase began at `tip` and kept each of the commits `lost`, maybe with another message or squashed.
+        What the rebase made is in the reflog too, so if that is lost as well, it is found by itself."""
+        log, start, melted = self.reflog, None, 0
+        for i in range(len(log) - 1, 0, -1):
+            new = log[i - 1]
+            if log[i].sha == tip and re.match(r"(rebase|pull).*\(start\):", new.action):
+                start, melted = new.sha, 0
+            elif start and re.match(r"rebase.*\((squash|fixup)\):", new.action):
+                melted += 1
+            elif start and "(finish):" in new.action:
+                # git keeps the author and the date of each commit, but not of one that it melts into another
+                who = [self.g("log", "--no-show-signature", "--no-merges", "--format=%an%x1f%ae%x1f%at", *what)
+                       for what in (["--no-walk", *lost], [start + ".." + new.sha])]
+                gone = collections.Counter((who[0] or "").split("\n")) - collections.Counter((who[1] or "").split("\n"))
+                return bool(who[0] and who[1]) and sum(gone.values()) <= melted
+            elif start and "(abort)" in new.action:
+                start = None
+        return False
 
     def reachable_parents(self, n: int = 300) -> set:
         out = self.g("log", "-n", str(n), "--format=%P", "HEAD") or ""
@@ -581,7 +605,7 @@ class Repo:
         return set(out.rstrip("\n").split("\n")) if rc == 0 and out and "\ufffd" not in out else set()
 
     def _changes_in_head(self, tip: str, head: str) -> bool:
-        """True when every file the lost branch changed is byte for byte the same in HEAD, however it got there.
+        """True when every file the lost branch changed is byte for byte the same in `head`, however it got there.
 
         squashed_into() covers the other case: the files were edited again, but one commit made the same change.
         """
@@ -672,7 +696,12 @@ class Repo:
                             new.append(s)
                 # the newest few: comparing a commit with the main branches takes 20 ms, and there can be thousands
                 ends = [t] + [s for s in skipped if s in later][:5]
-                end = next((s for s in ends if self._changes_in_head(s, head) or self.squashed_into(s)), None)
+                end = next((s for s in ends if len(back(s)) <= 100 and self._kept_by_rebase(s, back(s))), None) or next(
+                    (s for s in ends if self._changes_in_head(s, head) or self.squashed_into(s)), None)
+                # `git reset --soft main` and then one commit of it all
+                if not end and moved_by.startswith("reset: ") and idx > 1 and log[idx - 2].action.startswith("commit: ") \
+                        and self._changes_in_head(t, log[idx - 2].sha):
+                    end = t
                 if end:
                     squashed.append(end)
                     continue
