@@ -45,9 +45,9 @@ def svg(title_cmd, text, out, prelude=()):
            "font-family=\"Menlo, Consolas, 'DejaVu Sans Mono', monospace\" font-size=\"14\">"
            '<rect width="%d" height="%d" rx="10" fill="#0d1117"/>'
            '<circle cx="22" cy="18" r="6" fill="#ff5f56"/><circle cx="42" cy="18" r="6" fill="#ffbd2e"/>'
-           '<circle cx="62" cy="18" r="6" fill="#27c93f"/>%s</svg>') % (w, h, w, h, w, h, "".join(rows))
-    with open(out, "w") as f:
-        f.write(doc)
+           '<circle cx="62" cy="18" r="6" fill="#27c93f"/>%s</svg>') % (w, h, w, h, w, h, "\n".join([""] + rows + [""]))  # one row per line, for readable diffs
+    with open(out, "w", newline="\n") as f:
+        f.write(doc + "\n")
     print("wrote", out, w, "x", h)
 
 
