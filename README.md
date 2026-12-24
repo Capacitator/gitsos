@@ -46,7 +46,7 @@ Both pictures are real output (made by `tools/make_demo.py`), not mock-ups.
 | holding **commits that no branch points to** (after `reset --hard`, a deleted branch, a switch away from a detached HEAD) | the commit, when you had it, and a one-line command that puts it on a branch |
 | on a **detached HEAD** | whether you have unsaved commits there, and how to keep or leave them |
 | **diverged** from the server (push rejected) | why not to force-push, and the two safe ways out |
-| **behind** the server | the one command that cannot hurt |
+| **behind** the server | the one command that cannot create a conflict |
 | made **commits on `main`** that belong on a feature branch | how to move them and put `main` back, keeping uncommitted edits |
 | blocked by a stale **`.git/index.lock`** | what it is and when it is safe to delete |
 | **just ran** commit, amend, merge, pull, rebase or switch | how to undo exactly that |

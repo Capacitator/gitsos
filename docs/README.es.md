@@ -46,7 +46,7 @@ Ambas imágenes son salida real (hechas con `tools/make_demo.py`), no maquetas.
 | con **commits a los que ninguna rama apunta** (tras `reset --hard`, una rama borrada, salir de un HEAD detached) | el commit, cuándo lo tuviste y un comando de una línea que lo pone en una rama |
 | en un **HEAD detached** | si tienes commits sin guardar ahí y cómo conservarlos o dejarlos |
 | **divergido** del servidor (push rechazado) | por qué no hacer force-push y las dos salidas seguras |
-| **por detrás** del servidor | el único comando que no puede hacer daño |
+| **por detrás** del servidor | el único comando que no puede crear un conflicto |
 | hiciste **commits en `main`** que pertenecen a una rama de funcionalidad | cómo moverlos y restaurar `main`, conservando los cambios sin commit |
 | bloqueado por un **`.git/index.lock`** obsoleto | qué es y cuándo es seguro borrarlo |
 | **acabas de ejecutar** commit, amend, merge, pull, rebase o switch | cómo deshacer exactamente eso |

@@ -14,6 +14,10 @@ from .repo import Repo, run
 
 DEFAULT_BRANCHES = ("main", "master")
 
+# A plain `git stash` leaves new files where they are, and `git reset --hard` overwrites them. "Commit first" is no
+# help either: the reset takes that commit off the branch.
+HARD_NOTE = "throws away uncommitted edits, also in new files; safer: `git stash -u` first"
+
 
 def q(s: str) -> str:
     if os.name == "nt":
@@ -269,8 +273,7 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
         # only when nothing on the current branch would be left behind
         if r.is_ancestor("HEAD", t["sha"]):
             opts.append(Option("reset-to", "Or move your CURRENT branch to it", LOSES,
-                               [Step("git reset --hard " + s7,
-                                     "throws away uncommitted edits; safer: commit or `git stash` first")]))
+                               [Step("git reset --hard " + s7, HARD_NOTE)]))
         out.append(Finding(
             "lost-commits", CAREFUL,
             "%d commit%s that no branch points to: '%s'" % (n, "" if n == 1 else "s", t["subject"][:50]),
@@ -306,8 +309,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
                           "stops if the server has anything newer than %s; plain `--force` would delete it"
                           % lease.split(":")[1])]),
              Option("server", "Or drop your new version and go back to what the server has", LOSES,
-                    [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up),
-                          "throws away uncommitted edits; commit or `git stash` first")])],
+                    [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE)])],
         )]
     if ahead and behind:
         return [Finding(
@@ -324,8 +326,9 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
         return [Finding(
             "behind", TIP, "%s has %d new commit%s you don't have" % (up, behind, "" if behind == 1 else "s"),
             "Nothing is wrong. Your branch is simply behind.",
-            [Option("pull", "Bring them in (cannot create a conflict or lose anything)", SAFE,
-                    [Step("git pull --ff-only")])],
+            [Option("pull", "Bring them in (cannot create a conflict)", SAFE,
+                    [Step("git pull --ff-only", "stops if your edits are in the way; but a file that .gitignore lists is "
+                                                "overwritten if the server has one with that name")])],
         )]
     return []
 
@@ -449,7 +452,7 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     elif a.startswith("reset:") and not have_lost and prev != e.sha:  # the same commit: e.g. `git stash`
         what = "ran git reset"
         opts = [Option("undo", "Move the branch back to where it was before", LOSES,
-                       [Step("git reset --hard " + p7, "throws away uncommitted edits")])]
+                       [Step("git reset --hard " + p7, HARD_NOTE)])]
     if not opts:
         return []
     return [Finding("last-action", TIP, "Your last git action (%s): you %s" % (ago(r.now - e.ts), what),

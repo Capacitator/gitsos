@@ -261,6 +261,19 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "last-action"), "back")
         self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
 
+    def test_the_safer_way_before_a_hard_reset_keeps_new_files(self):
+        # after a plain `git reset HEAD~1` the files of that commit are new files, which a plain `git stash` leaves out
+        repo = self.make("clean")
+        sandbox.commit(repo, "new.py", "one\n", "Add new")
+        self.g(repo, "reset", "-q", "HEAD~1")
+        sandbox.write(repo, "new.py", "newer edit\n")
+        f = self.get(repo, "lost-commits")
+        note = next(o for o in f.options if o.key == "reset-to").steps[0].note
+        self.assertIn("git stash", note)
+        self.g(repo, *shlex.split(note.split("`")[1])[1:])
+        self.run_option(repo, f, "reset-to")
+        self.assertEqual(self.g(repo, "show", "stash@{0}^3:new.py"), "newer edit")
+
     def test_undo_a_merge_keeps_staged_work(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-q", "-c", "feature")
