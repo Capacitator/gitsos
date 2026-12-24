@@ -5,11 +5,13 @@ with plain git that the problem is really gone and no work was lost.
 """
 import os
 import shlex
+import time
 import unittest
+from unittest import mock
 
 import helpers
 from gitsos import sandbox
-from gitsos.model import LOSES, SAFE
+from gitsos.model import HISTORY, LOSES, SAFE
 
 
 def read(path):
@@ -221,6 +223,86 @@ class Fixes(helpers.SandboxCase):
         self.g(repo, "switch", "-q", "-c", "other")
         self.run_option(repo, self.get(repo, "last-action"), "back")
         self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_undo_a_merge_keeps_staged_work(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, "f.py", "f\n", "Feature work")
+        self.g(repo, "switch", "-q", "main")
+        before = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "merge", "-q", "--no-ff", "--no-edit", "feature")
+        sandbox.write(repo, "new.py", "new work\n")
+        sandbox.write(repo, "app.py", "edited\n")
+        self.g(repo, "add", "-A")
+        self.assertEqual(self.get(repo, "last-action").options[0].risk, HISTORY)
+        sandbox.write(repo, "login.py", "staged\n")
+        self.g(repo, "add", "-A")
+        sandbox.write(repo, "login.py", "newer\n")
+        undo = self.get(repo, "last-action").options[0]
+        self.assertEqual(undo.risk, LOSES)
+        self.run_option(repo, self.get(repo, "last-action"), "undo")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), before)
+        self.assertEqual(read(os.path.join(repo, "new.py")), "new work\n")
+        self.assertEqual(read(os.path.join(repo, "app.py")), "edited\n")
+
+    def test_undo_a_rebase_with_a_reset_in_the_middle(self):
+        # splitting a commit needs `git reset HEAD~`, which overwrites ORIG_HEAD
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.write(repo, "a.py", "a\n")
+        sandbox.commit(repo, "b.py", "b\n", "Add a and b")
+        self.g(repo, "add", "-A")
+        self.g(repo, "commit", "-q", "--amend", "--no-edit")
+        self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "c.py", "c\n", "Add c")
+        self.g(repo, "switch", "-q", "feature")
+        before = self.g(repo, "rev-parse", "HEAD")
+        with mock.patch.dict(sandbox.IDENT, GIT_SEQUENCE_EDITOR="sed -i.bak 's/^pick/edit/'"):
+            self.g(repo, "rebase", "-q", "-i", "main")
+        self.g(repo, "reset", "-q", "HEAD~1")
+        sandbox.commit(repo, "a.py", "a\n", "Add a")
+        sandbox.commit(repo, "b.py", "b\n", "Add b")
+        self.g(repo, "rebase", "--continue")
+        self.run_option(repo, self.get(repo, "last-action"), "undo")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), before)
+
+    def test_undo_pull_rebase(self):
+        repo = self.make("diverged")
+        before = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "pull", "-q", "--rebase")
+        self.assertNotEqual(self.g(repo, "rev-parse", "HEAD"), before)
+        self.run_option(repo, self.get(repo, "last-action"), "undo")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), before)
+
+    def test_a_rebase_without_changes_does_not_undo_the_one_before(self):
+        repo = self.make("diverged")
+        with mock.patch.dict(sandbox.IDENT, GIT_COMMITTER_DATE="%d +0000" % (time.time() - 60)):
+            self.g(repo, "pull", "-q", "--rebase")
+        self.g(repo, "rebase", "-q", "-i", "HEAD~1")
+        self.assertNotIn("last-action", self.ids(repo))
+
+    def test_no_reset_is_suggested_after_a_stash(self):
+        # `git stash` writes "reset: moving to HEAD" in the reflog; undoing that only destroys newer edits
+        repo = self.make("clean")
+        sandbox.write(repo, "app.py", "idea\n")
+        self.g(repo, "stash")
+        sandbox.write(repo, "app.py", "newer edit\n")
+        self.assertNotIn("last-action", self.ids(repo))
+
+    def test_switch_back_to_a_detached_head(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "--detach", "HEAD~1")
+        before = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "switch", "-q", "main")
+        self.run_option(repo, self.get(repo, "last-action"), "back")
+        self.assertEqual(self.g(repo, "rev-parse", "HEAD"), before)
+
+    def test_no_way_back_to_a_deleted_branch(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "other")
+        self.g(repo, "switch", "-q", "main")
+        self.g(repo, "branch", "-q", "-d", "other")
+        self.assertNotIn("last-action", self.ids(repo))
 
     def test_apply_dropped_stash(self):
         repo = self.make("dropped-stash")

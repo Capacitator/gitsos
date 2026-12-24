@@ -382,14 +382,35 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     what, opts = None, []
     if a.startswith("commit (initial)") or not prev:
         return []
+    rebased = a.startswith(("rebase", "pull")) and "(finish)" in a
+    if rebased:
+        # The entry before is the last replayed commit, and ORIG_HEAD can be one too (a `git reset` during the
+        # rebase changes it). The branch's own reflog has one entry for the whole rebase.
+        ref = r.g("symbolic-ref", "-q", "HEAD")
+        last = ref and r.g("reflog", "-n", "1", "--date=unix", "--format=%gd %gs", ref) or ""
+        # a rebase that changed nothing writes nothing there, and then the last entry is an older rebase
+        done = "(finish)" in last and "@{%d}" % e.ts in last
+        prev = r.g("rev-parse", "-q", "--verify", "@{1}") if done else None
+        p7 = r.short(prev) if prev else None
+    # not --merge: that one throws away everything that is staged
+    keep = "git reset --keep %s" % p7
+    stops = "changes nothing if your uncommitted edits are in the way; staged files are no longer staged afterwards"
+    differ = len(set(r.status["staged"]) & set(r.status["modified"]))
+    keep_risk = LOSES if differ else HISTORY
+    if differ:
+        stops += "; %d of them changed again after `git add`: the staged version is thrown away" % differ
     if a.startswith("commit (amend)"):
         what = "amended the last commit"
         opts = [Option("undo", "Put the commit as it was before the amend back (the amended edits stay staged)", HISTORY,
                        [Step("git reset --soft " + p7)])]
+    elif rebased:
+        what = "finished a rebase"
+        if prev and prev != e.sha:
+            opts = [Option("undo", "Go back to how the branch was before the rebase", keep_risk, [Step(keep, stops)])]
     elif a.startswith("commit (merge)") or a.startswith("merge ") or a.startswith("pull"):
         what = "merged or pulled"
-        opts = [Option("undo", "Undo it (keeps your uncommitted edits)", HISTORY,
-                       [Step("git reset --merge " + p7)])]
+        if prev != e.sha:
+            opts = [Option("undo", "Undo it (keeps your uncommitted edits)", keep_risk, [Step(keep, stops)])]
     elif a.startswith("commit"):
         what = "made a commit"
         if pushed:
@@ -399,19 +420,22 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
                            [Step("git reset --soft HEAD~1", "to re-do it with a different message: `git commit --amend`")])]
     elif a.startswith("checkout: moving from"):
         what = "switched branch"
-        opts = [Option("back", "Go back to where you were", SAFE, [Step("git switch -")])]
-    elif a.startswith("rebase (finish)"):
-        what = "finished a rebase"
-        opts = [Option("undo", "Go back to how the branch was before the rebase", LOSES,
-                       [Step("git reset --hard ORIG_HEAD", "throws away uncommitted edits; commit or stash first")])]
+        old = a[len("checkout: moving from "):].split(" to ")[0]
+        if r.ok("rev-parse", "-q", "--verify", "refs/heads/" + old):
+            opts = [Option("back", "Go back to where you were", SAFE, [Step("git switch -")])]
+        elif old == prev:  # it was a detached HEAD, which `git switch -` refuses
+            opts = [Option("back", "Go back to where you were (not on a branch)", SAFE,
+                           [Step("git switch --detach " + p7)])]
+        else:
+            return []  # that branch is deleted
     elif a.startswith("cherry-pick") or a.startswith("revert"):
         what = "copied or reverted a commit"
         opts = [Option("undo", "Undo it but keep its changes staged", HISTORY, [Step("git reset --soft " + p7)])]
-    elif a.startswith("reset:") and not have_lost:
+    elif a.startswith("reset:") and not have_lost and prev != e.sha:  # the same commit: e.g. `git stash`
         what = "ran git reset"
         opts = [Option("undo", "Move the branch back to where it was before", LOSES,
                        [Step("git reset --hard " + p7, "throws away uncommitted edits")])]
-    if not what:
+    if not opts:
         return []
     return [Finding("last-action", TIP, "Your last git action (%s): you %s" % (ago(r.now - e.ts), what),
                     "git remembers every move in the reflog, so most of these can be undone. The reflog says: " + a[:70], opts)]
