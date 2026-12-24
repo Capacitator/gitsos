@@ -491,6 +491,38 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "bisect"), "reset")
         self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
 
+    def test_abort_after_an_edit_to_a_file_that_merged_cleanly(self):
+        for op in ("merge", "cherry-pick"):
+            with self.subTest(op):
+                repo = self.make("clean")
+                self.g(repo, "switch", "-qc", "other", "HEAD~1")
+                sandbox.write(repo, "new.py", "new\n")
+                sandbox.git(repo, "add", "new.py")
+                sandbox.commit(repo, "app.py", "other\n", "Other")
+                self.g(repo, "switch", "-q", "-")
+                sandbox.commit(repo, "app.py", "mine\n", "Mine")
+                before = self.g(repo, "rev-parse", "HEAD")
+                sandbox.git(repo, op, "other", check=False)
+                sandbox.write(repo, "new.py", "edited\n")
+                self.run_option(repo, self.get(repo, op), "abort")
+                self.assertEqual((self.g(repo, "rev-parse", "HEAD"), self.g(repo, "status", "--porcelain")), (before, ""))
+
+    def test_a_patch_that_does_not_fit(self):
+        repo = self.make("clean")
+        sandbox.commit(repo, "app.py", "def greet():\n    return 'patched'\n", "Patch")
+        with open(os.path.join(self.dest, "p.patch"), "w", newline="\n") as f:
+            f.write(self.g(repo, "format-patch", "-1", "--stdout") + "\n\n")
+        self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+        sandbox.commit(repo, "app.py", "something else\n", "Other")
+        sandbox.git(repo, "am", os.path.join(self.dest, "p.patch"), check=False)
+        f = self.get(repo, "am")
+        self.assertIn("nothing of it was applied", f.options[0].steps[0].note)
+        sandbox.write(repo, "app.py", "patched by hand\n")
+        self.g(repo, "add", "app.py")
+        self.assertNotIn("nothing of it", str(self.get(repo, "am")))
+        self.run_option(repo, f, "finish")
+        self.assertEqual(self.g(repo, "log", "-1", "--format=%s"), "Patch")
+
     def test_diverged_rebase_then_push_works(self):
         repo = self.make("diverged")
         self.run_option(repo, self.get(repo, "diverged"), "rebase")

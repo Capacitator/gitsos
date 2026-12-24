@@ -206,6 +206,10 @@ class Repo:
             self._status = res
         return self._status
 
+    def setting(self, name: str) -> str:
+        """The value of one git setting, "" if it is not set."""
+        return self.g("config", "--get", name).lower()
+
     @property
     def both_changed(self) -> set:
         """Conflicted files that exist on both sides."""

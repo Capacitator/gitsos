@@ -46,7 +46,7 @@ def summary_lines(r: Repo) -> List[str]:
     if not r.head:
         return ["No commits yet in this repository."]
     if r.operation:
-        where = "in the middle of a %s" % r.operation
+        where = "in the middle of a%s %s" % ("n" if r.operation == "am" else "", r.operation)
     elif b is None:
         where = "detached HEAD at %s" % r.short(r.head)
     else:

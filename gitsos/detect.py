@@ -125,6 +125,10 @@ def in_progress(r: Repo) -> List[Finding]:
     fixed = ("every edit since the rebase stopped is thrown away, also conflicts you" if op == "rebase" else
              "anything you staged is thrown away, also conflicts you already") + \
         " fixed by hand; copy those files somewhere else to keep them"
+    twice = [f for f in r.status["staged"] if f in r.status["modified"]]
+    ready = [] if not twice else [Step("git add -- " + names(*twice[:8]), "you edited %s after git had changed it, and git will not "
+                                       "go back while it is not staged. Copy it somewhere else first if you want to keep that edit"
+                                       % ("it" if len(twice) == 1 else "these files"))]
 
     if op == "rebase":
         prog = r.rebase_progress()
@@ -171,7 +175,7 @@ def in_progress(r: Repo) -> List[Finding]:
         return [Finding("merge", STUCK, "A merge is in progress", why, [
             Option("finish", "Resolve the conflicts and finish the merge" if files else "Finish the merge", SAFE, fin),
             Option("abort", "Give up: undo the merge attempt", LOSES,
-                   [Step("git merge --abort", "back to how things were before `git merge`; " + fixed)]),
+                   ready + [Step("git merge --abort", "back to how things were before `git merge`; " + fixed)]),
         ])]
 
     if op in ("cherry-pick", "revert"):
@@ -198,15 +202,19 @@ def in_progress(r: Repo) -> List[Finding]:
         return [Finding("cherry-pick", STUCK, "A cherry-pick is in progress",
                         "You copied a commit onto this branch and it hit %s." % problem,
                         [finish,
-                         Option("abort", "Give up", LOSES, [Step("git cherry-pick --abort", fixed)])])]
+                         Option("abort", "Give up", LOSES, ready + [Step("git cherry-pick --abort", fixed)])])]
 
     if op == "revert":
         return [Finding("revert", STUCK, "A revert is in progress",
                         "You are undoing a commit with `git revert` and it hit %s." % problem,
                         [finish,
-                         Option("abort", "Give up", LOSES, [Step("git revert --abort", fixed)])])]
+                         Option("abort", "Give up", LOSES, ready + [Step("git revert --abort", fixed)])])]
 
     if op == "am":
+        if not files and not r.status["staged"]:  # without --3way git changes nothing when a patch does not fit
+            conflict_steps = [Step(None, "the patch does not fit your files, and nothing of it was applied. Look at it with "
+                                         "`git am --show-current-patch`, make the change by hand and `git add` the files. "
+                                         "`git am --show-current-patch | git apply --reject` does the parts that fit")]
         return [Finding("am", STUCK, "A patch (git am) is half applied",
                         "`git am` stopped while applying a patch series.",
                         [Option("finish", "Resolve and continue", SAFE,
