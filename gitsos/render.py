@@ -8,7 +8,7 @@ import textwrap
 from dataclasses import asdict
 from typing import List
 
-from .detect import ago
+from .detect import ago, q
 from .model import CAREFUL, HISTORY, LOSES, SAFE, STUCK, TIP, Finding
 from .repo import Repo
 
@@ -89,6 +89,10 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
     if not findings:
         out.append(c("dim", "gitsos only read your repository."))
         return "\n".join(out) + "\n"
+    if not os.path.samefile(r.cwd, os.curdir):
+        out.append("The commands below are for another folder than the one you are in. Go there first:")
+        out.append("       " + c("cyan", "$ " + visible("cd " + q(r.cwd))))
+        out.append("")
     risky = r.head and any(o.risk != SAFE for f in findings for o in f.options)  # a branch needs a commit to point to
     for i, f in enumerate(findings, 1):
         tag, col = TAG[f.severity]
@@ -124,6 +128,7 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
 def render_json(r: Repo, findings: List[Finding]) -> str:
     return json.dumps({
         "schema_version": 1,
+        "folder": r.cwd,
         "branch": r.branch,
         "head": r.head,
         "upstream": r.upstream,

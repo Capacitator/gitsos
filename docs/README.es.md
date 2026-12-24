@@ -34,6 +34,7 @@ gitsos --sandbox rebase-conflict
 ```
 
 Eso crea un repositorio desechable en una carpeta temporal en el estado que pediste y ejecuta gitsos sobre él.
+Para probar los comandos sugeridos, ve primero a esa carpeta: la salida empieza con el `cd` que necesitas.
 
 ![gitsos en mitad de un rebase](demo-rebase.svg)
 

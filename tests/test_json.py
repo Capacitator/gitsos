@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 
 from helpers import SandboxCase
 from gitsos.cli import main
@@ -15,10 +16,11 @@ class JsonOutputCase(SandboxCase):
 
         payload = json.loads(output.getvalue())
         self.assertEqual(set(payload), {
-            "schema_version", "branch", "head", "upstream", "operation", "status", "findings",
+            "schema_version", "folder", "branch", "head", "upstream", "operation", "status", "findings",
         })
         self.assertIs(type(payload["schema_version"]), int)
         self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["folder"], os.path.abspath(repo))
         self.assertEqual(set(payload["status"]), {"conflicted", "staged", "modified", "untracked"})
         finding = payload["findings"][0]
         self.assertEqual(set(finding), {"id", "severity", "title", "why", "options"})

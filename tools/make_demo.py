@@ -21,7 +21,7 @@ COL = {"1": "#f0f6fc", "2": "#8b949e", "1;31": "#ff7b72", "1;33": "#e3b341", "32
 
 def run_gitsos(repo):
     env = dict(os.environ, PYTHONPATH=ROOT, COLUMNS="92")
-    p = subprocess.run([sys.executable, "-m", "gitsos", "--color", "always", repo], capture_output=True, text=True, env=env)
+    p = subprocess.run([sys.executable, "-m", "gitsos", "--color", "always"], cwd=repo, capture_output=True, text=True, env=env)
     return p.stdout
 
 

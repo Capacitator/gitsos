@@ -34,6 +34,7 @@ gitsos --sandbox rebase-conflict
 ```
 
 That creates a throwaway repo in a temp folder in the state you asked for and runs gitsos on it.
+To try the suggested commands, first go to that folder: the output starts with the `cd` you need.
 
 ![gitsos in the middle of a rebase](https://raw.githubusercontent.com/Capacitator/gitsos/main/docs/demo-rebase.svg)
 

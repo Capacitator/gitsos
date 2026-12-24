@@ -9,6 +9,7 @@ reports that Git is stuck.
 | Field | Value |
 | --- | --- |
 | `schema_version` | Integer `1`. Check this field before interpreting the rest of the output. |
+| `folder` | Absolute path of the folder gitsos looked at. Run the commands there: they do not include a `cd`. |
 | `branch` | Current branch name, or `null` on a detached HEAD. |
 | `head` | Current commit ID, or `null` if there is no commit yet. |
 | `upstream` | Upstream branch name, or `null` if unavailable. |
