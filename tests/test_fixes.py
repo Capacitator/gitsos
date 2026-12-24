@@ -668,6 +668,21 @@ class Fixes(helpers.SandboxCase):
                 self.run_option(repo, f, "continue")
                 self.assertEqual(self.g(repo, "log", "--format=%s").split("\n"), ["Add tests", "Add login form", "Add app skeleton"])
 
+    def test_give_up_with_many_files_that_were_edited_again(self):
+        """git refuses to go back while one of them is not staged. All names have to be there, also odd ones."""
+        many = ["-x"] + ["f%d" % n for n in range(9)]
+        for name, fid, key in (("merge-conflict", "merge", "abort"), ("squash-conflict", "unresolved", "undo"),
+                               ("stash-conflict", "stash-conflict", "undo")):
+            with self.subTest(name):
+                repo = self.make(name)
+                for f in many:
+                    sandbox.write(repo, f, "staged\n")
+                self.g(repo, "add", "--", *many)
+                for f in many:
+                    sandbox.write(repo, f, "edited again\n")
+                self.run_option(repo, self.get(repo, fid), key)
+                self.assertNotIn(fid, self.ids(repo))
+
     def test_cherry_pick_that_stopped_during_a_rebase(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-qc", "other", "HEAD~2")

@@ -155,6 +155,15 @@ def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
             for i, b in enumerate(batches(files))]
 
 
+def stage_first(r: Repo) -> List[Step]:
+    """git does not go back while a file is staged and edited again."""
+    twice = [f for f in r.status["staged"] if f in r.status["modified"]]
+    return [Step("git add -- " + b, "you edited %s after git had changed it, and git will not go back while it is not staged. "
+                                    "Copy it somewhere else first if you want to keep that edit"
+                                    % ("it" if len(twice) == 1 else "these files") if i == 0 else "")
+            for i, b in enumerate(batches(twice))]
+
+
 def in_progress(r: Repo) -> List[Finding]:
     op = r.operation
     if not op:
@@ -167,10 +176,7 @@ def in_progress(r: Repo) -> List[Finding]:
     fixed = ("every edit since the rebase stopped is thrown away, also conflicts you" if op == "rebase" else
              "anything you staged is thrown away, also conflicts you already") + \
         " fixed by hand; copy those files somewhere else to keep them"
-    twice = [f for f in r.status["staged"] if f in r.status["modified"]]
-    ready = [] if not twice else [Step("git add -- " + names(*twice[:8]), "you edited %s after git had changed it, and git will not "
-                                       "go back while it is not staged. Copy it somewhere else first if you want to keep that edit"
-                                       % ("it" if len(twice) == 1 else "these files"))]
+    ready = stage_first(r)
 
     if op == "rebase":
         prog = r.rebase_progress()
@@ -305,7 +311,7 @@ def stash_conflict(r: Repo) -> List[Finding]:
                                   "that name exists: check that you have them all"))
     opts += [
         Option("undo", "Or undo the pop: your files as they were, the stash stays in the list", LOSES,
-               [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away")]),
+               stage_first(r) + [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away")]),
         Option("drop", "Afterwards, when you have checked that nothing is missing: delete the stash", LOSES, drop),
     ]
     return [Finding(
@@ -329,8 +335,8 @@ def unresolved(r: Repo) -> List[Finding]:
         "`git checkout -m` it is the other way round: what you had is the part that ends with >>>>>>> local.",
         [Option("resolve", "Resolve the conflict, then commit as usual", SAFE, resolve_steps(r, files)),
          Option("undo", "Or give up: put the files back as they are in your last commit", LOSES,
-                [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away; edits in "
-                                           "other files stay")])])]
+                stage_first(r) + [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown "
+                                                            "away; edits in other files stay")])])]
 
 
 def detached_head(r: Repo) -> List[Finding]:
