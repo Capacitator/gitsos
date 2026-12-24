@@ -11,10 +11,12 @@ buscando en Stack Overflow el conjuro adecuado. Las respuestas habituales dicen 
 te dejan averiguar en cuál de los dos casos estás. `gitsos` mira el repositorio y lo averigua por ti.
 
 ```bash
-pipx install git+https://github.com/Capacitator/gitsos    # o: pip install ..., o simplemente clona y ejecuta
+pipx install git+https://github.com/Capacitator/gitsos
 cd my-broken-repo
-gitsos                                                     # también funciona como: git sos
+gitsos
 ```
+
+También funciona como `git sos`, y desde un clon sin instalar: `python3 -m gitsos /path/to/my-broken-repo`.
 
 - **En Windows**, pega los comandos sugeridos en PowerShell, no en cmd.exe ni en Git Bash. En macOS y Linux, usa un shell POSIX.
 - **Solo lectura.** Nunca cambia tu repositorio, ni siquiera el índice. Imprime comandos; tú decides qué ejecutar.
@@ -27,7 +29,7 @@ gitsos                                                     # también funciona c
 ## Pruébalo sin arriesgar nada
 
 ```bash
-gitsos --sandbox list          # cada repositorio roto, y algunos sanos
+gitsos --sandbox list
 gitsos --sandbox rebase-conflict
 ```
 

@@ -11,10 +11,12 @@ searching Stack Overflow for the right incantation. The usual answers say "if A 
 leave you to work out which one you are in. `gitsos` looks at the repository and works that out for you.
 
 ```bash
-pipx install git+https://github.com/Capacitator/gitsos    # or just clone and run: python3 -m gitsos
+pipx install git+https://github.com/Capacitator/gitsos
 cd my-broken-repo
-gitsos                                                     # also works as: git sos
+gitsos
 ```
+
+It also works as `git sos`, and from a clone without installing: `python3 -m gitsos /path/to/my-broken-repo`.
 
 - **On Windows**, paste suggested commands into PowerShell, not cmd.exe or Git Bash. On macOS and Linux, use a POSIX shell.
 - **Read-only.** It never changes your repo, not even the index. It prints commands; you decide what to run.
@@ -27,7 +29,7 @@ gitsos                                                     # also works as: git 
 ## Try it without risking anything
 
 ```bash
-gitsos --sandbox list          # every broken repository, and a few healthy ones
+gitsos --sandbox list
 gitsos --sandbox rebase-conflict
 ```
 
