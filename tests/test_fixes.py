@@ -313,6 +313,23 @@ class Fixes(helpers.SandboxCase):
             f = self.findings(self.make(name))[0]
             self.assertNotIn("no such lines", "".join(s.note for o in f.options for s in o.steps))
 
+    def test_never_offers_to_overwrite_main_from_a_feature_branch(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "fix", "origin/main")
+        self.g(repo, "commit", "-q", "--amend", "-m", "Add better tests")
+        before = self.g(repo, "rev-parse", "origin/main")
+        f = self.get(repo, "rewritten-after-push")
+        self.assertEqual([o.key for o in f.options], ["own-branch", "server"])
+        self.run_option(repo, f, "own-branch")
+        self.assertEqual(self.g(repo, "rev-parse", "origin/main"), before)
+        self.assertEqual(self.g(repo, "rev-parse", "origin/fix"), self.g(repo, "rev-parse", "HEAD"))
+
+    def test_going_back_to_the_server_names_newer_commits(self):
+        repo = self.make("rewritten-after-push")
+        self.assertNotIn("off your branch", self.get(repo, "rewritten-after-push").options[1].steps[-1].note)
+        sandbox.commit(repo, "x.py", "x = 1\n", "Something new")
+        self.assertIn("takes 1 commit off your branch", self.get(repo, "rewritten-after-push").options[1].steps[-1].note)
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")

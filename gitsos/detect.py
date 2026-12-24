@@ -330,6 +330,22 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
     return out
 
 
+def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
+    """Force push over the commit `old`, but never from a feature branch over main."""
+    remote, name = dest
+    if name in DEFAULT_BRANCHES and name != r.branch:  # made with `git switch -c feature origin/main`
+        return Option("own-branch", "Push your version to a branch of its own; '%s' on the server stays as it is" % name, SAFE,
+                      [Step("git push -u " + names(remote, pushed(r.branch)))])
+    # Name everything: a bare --force-with-lease trusts the last fetch, which editors do in the background,
+    # and with push.default=matching it also pushes other branches.
+    lease = "%s:%s" % (pushed(name), r.short(old))
+    ref = pushed(name) if r.branch == name else "%s:%s" % (pushed(r.branch), pushed(name))
+    return Option("force", label, HISTORY,
+                  [Step(None, "only do this if nobody else works on this branch: their copy will no longer match"),
+                   Step("git push %s %s" % (q("--force-with-lease=" + lease), names(remote, ref)),
+                        "stops if the server has anything newer than %s; plain `--force` would delete it" % lease.split(":")[1])])
+
+
 def diverged_or_behind(r: Repo) -> List[Finding]:
     if r.operation or r.branch is None:
         return []
@@ -341,23 +357,17 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
     dest = r.upstream_push
     old = r.rewritten_after_push() if ahead and behind and dest else None
     if old:
-        # Name everything: a bare --force-with-lease trusts the last fetch, which editors do in the background,
-        # and with push.default=matching it also pushes other branches.
-        remote, name = dest
-        lease = "%s:%s" % (pushed(name), r.short(old))
-        ref = pushed(name) if r.branch == name else "%s:%s" % (pushed(r.branch), pushed(name))
+        extra = ahead - behind
         return [Finding(
             "rewritten-after-push", CAREFUL, "You changed commits that were already pushed to %s" % up,
             "An amend or a rebase makes new commits, so the server still has the old version of your work (%d commit%s) "
             "and `git push` is rejected as 'non-fast-forward'. `git pull` would bring the old version back next to the "
             "new one." % (behind, "" if behind == 1 else "s"),
-            [Option("force", "Replace the old version on the server with yours", HISTORY,
-                    [Step(None, "only do this if nobody else works on this branch: their copy will no longer match"),
-                     Step("git push %s %s" % (q("--force-with-lease=" + lease), names(remote, ref)),
-                          "stops if the server has anything newer than %s; plain `--force` would delete it"
-                          % lease.split(":")[1])]),
+            [replace_on_server(r, dest, old, "Replace the old version on the server with yours"),
              Option("server", "Or drop your new version and go back to what the server has", LOSES,
-                    in_the_way(r, "@{u}") + [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE)])],
+                    in_the_way(r, "@{u}") + [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE + (
+                        "; also takes %d commit%s off your branch that the server never had" % (extra, "" if extra == 1 else "s")
+                        if extra > 0 else ""))])],
         )]
     move = in_the_way(r, "@{u}") if behind else []
     if ahead and behind:
@@ -366,7 +376,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "You have %d commit%s that the server doesn't, and the server has %d that you don't. "
             "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
             "%d commit%s from the server." % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s"),
-            [Option("rebase", "Put your commits on top of theirs (straight history)", LOSES if move else HISTORY,
+            [Option("rebase", "Put your commits on top of the server's (straight history)", LOSES if move else HISTORY,
                     move + [Step("git pull --rebase", "then `git push`")]),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
                     move + [Step("git pull --no-rebase", "then `git push`")])],
