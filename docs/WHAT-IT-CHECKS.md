@@ -10,8 +10,8 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 | `index-lock` | STUCK | `.git/index.lock` exists | delete it (safe if no git process is running) |
 | `rebase` | STUCK | `rebase-merge/` or `rebase-apply/` in the git dir | continue, skip, abort. Step number from `msgnum`/`end`. |
 | `merge` | STUCK | `MERGE_HEAD` | finish (resolve, `git add`, `git commit`), abort |
-| `cherry-pick` | STUCK | `CHERRY_PICK_HEAD` | continue, abort |
-| `revert` | STUCK | `REVERT_HEAD` | continue, abort |
+| `cherry-pick` | STUCK | `CHERRY_PICK_HEAD`, or `pick` in `sequencer/todo` | continue (or skip, when nothing is left to commit), abort |
+| `revert` | STUCK | `REVERT_HEAD`, or `revert` in `sequencer/todo` | continue (or skip, when nothing is left to commit), abort |
 | `am` | STUCK | `rebase-apply/applying` | continue, skip, abort |
 | `bisect` | STUCK | `BISECT_LOG` | `git bisect reset` |
 | `stash-conflict` | STUCK | conflicted files, no operation in progress, and a stash holds exactly the incoming version of each of them (`git status`, `git diff --raw`) | resolve and `git add`; take the stash's version; `git reset --merge`; then `git stash drop` |

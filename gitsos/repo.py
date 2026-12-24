@@ -230,6 +230,10 @@ class Repo:
             return "cherry-pick"
         if self.exists("REVERT_HEAD"):
             return "revert"
+        # several commits at once: after `git commit` the two files above are gone, but the other commits still wait
+        todo = (self.read(os.path.join("sequencer", "todo")) or "").split(" ")[0]
+        if todo in ("pick", "revert"):
+            return "cherry-pick" if todo == "pick" else "revert"
         if self.exists("BISECT_LOG"):
             return "bisect"
         return None

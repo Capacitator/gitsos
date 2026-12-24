@@ -128,19 +128,29 @@ def in_progress(r: Repo) -> List[Finding]:
                    [Step("git merge --abort", "back to how things were before `git merge`; " + fixed)]),
         ])]
 
+    if op in ("cherry-pick", "revert"):
+        finish = Option("finish", "Resolve and continue", SAFE, conflict_steps + [Step("git %s --continue" % op)])
+        problem = "conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s") if files else "a problem"
+        if not (r.exists("CHERRY_PICK_HEAD") or r.exists("REVERT_HEAD")):
+            problem = "a problem. That commit is dealt with (committed, or left out by a reset), but others are still waiting"
+            finish.label = "Go on with the other commits"
+        elif not (files or r.status["staged"]):  # --skip leaves edits alone that are not staged
+            problem = "a problem: nothing is staged, so there is nothing to commit. The change is probably on your branch already"
+            finish = Option("finish", "Leave this commit out and continue", SAFE, [Step("git %s --skip" % op)])
+            if r.status["modified"]:
+                finish.steps.insert(0, Step(None, "if edits in your folder belong to this commit, `git add` them and run "
+                                                  "`git %s --continue` instead" % op))
+
     if op == "cherry-pick":
         return [Finding("cherry-pick", STUCK, "A cherry-pick is in progress",
-                        "You copied a commit onto this branch and it hit %s." % (
-                            "conflicts in %d file%s" % (len(files), "" if len(files) == 1 else "s") if files else "a problem"),
-                        [Option("finish", "Resolve and continue", SAFE,
-                                conflict_steps + [Step("git cherry-pick --continue")]),
+                        "You copied a commit onto this branch and it hit %s." % problem,
+                        [finish,
                          Option("abort", "Give up", LOSES, [Step("git cherry-pick --abort", fixed)])])]
 
     if op == "revert":
         return [Finding("revert", STUCK, "A revert is in progress",
-                        "You are undoing a commit with `git revert` and it hit a conflict.",
-                        [Option("finish", "Resolve and continue", SAFE,
-                                conflict_steps + [Step("git revert --continue")]),
+                        "You are undoing a commit with `git revert` and it hit %s." % problem,
+                        [finish,
                          Option("abort", "Give up", LOSES, [Step("git revert --abort", fixed)])])]
 
     if op == "am":

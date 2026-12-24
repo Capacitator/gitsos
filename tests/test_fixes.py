@@ -99,6 +99,43 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, self.get(repo, "cherry-pick"), "abort")
         self.assertNotIn("cherry-pick", self.ids(repo))
 
+    def pick_two(self, op):
+        """`git cherry-pick A B` or `git revert A B` that stopped on a conflict in the first commit."""
+        repo = self.make("clean")
+        self.g(repo, "switch", "-q", "-c", "feature")
+        sandbox.commit(repo, "app.py", "feature\n", "Change app")
+        sandbox.commit(repo, "more.py", "more\n", "Add more")
+        if op == "cherry-pick":
+            self.g(repo, "switch", "-q", "main")
+        sandbox.commit(repo, "app.py", "main\n", "Other change")
+        first, second = ("feature~1", "feature") if op == "cherry-pick" else ("feature~2", "feature~1")
+        self.assertNotEqual(sandbox.git(repo, op, "--no-edit", first, second, check=False).returncode, 0)
+        return repo
+
+    def test_finish_several_picks_after_a_commit(self):
+        for op in ("cherry-pick", "revert"):
+            with self.subTest(op):
+                repo = self.pick_two(op)
+                sandbox.write(repo, "app.py", "both\n")
+                self.g(repo, "commit", "-q", "-a", "-m", "Resolved")
+                self.assertIn("%s --continue" % op, self.g(repo, "status"))
+                f = self.get(repo, op)
+                self.assertEqual(f.severity, "stuck")
+                self.run_option(repo, f, "finish")
+                self.assertEqual(os.path.exists(os.path.join(repo, "more.py")), op == "cherry-pick")
+                self.assertNotIn(op, self.ids(repo))
+
+    def test_finish_when_nothing_is_left_to_commit(self):
+        for op in ("cherry-pick", "revert"):
+            with self.subTest(op):
+                repo = self.pick_two(op)
+                self.g(repo, "checkout", "HEAD", "--", "app.py")
+                sandbox.write(repo, "login.py", "my edit\n")
+                self.run_option(repo, self.get(repo, op), "finish")
+                self.assertEqual(read(os.path.join(repo, "login.py")), "my edit\n")
+                self.assertEqual(os.path.exists(os.path.join(repo, "more.py")), op == "cherry-pick")
+                self.assertNotIn(op, self.ids(repo))
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")
