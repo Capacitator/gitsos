@@ -17,6 +17,10 @@ TAG = {STUCK: ("STUCK", "red"), CAREFUL: ("CAREFUL", "yellow"), TIP: ("TIP", "cy
 RISK_COLOR = {SAFE: "green", HISTORY: "yellow", LOSES: "red"}
 
 
+def wrap(text: str, width: int) -> List[str]:
+    return textwrap.wrap(text, width, break_on_hyphens=False)  # "git pull --no-rebase" must not become "--no-" "rebase"
+
+
 def visible(s: str) -> str:
     """Replace control characters, which file names, branch names and commit messages may contain.
 
@@ -85,11 +89,11 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
     if not findings:
         out.append(c("dim", "gitsos only read your repository."))
         return "\n".join(out) + "\n"
-    risky = any(o.risk != SAFE for f in findings for o in f.options)
+    risky = r.head and any(o.risk != SAFE for f in findings for o in f.options)  # a branch needs a commit to point to
     for i, f in enumerate(findings, 1):
         tag, col = TAG[f.severity]
         out.append(c(col, tag.ljust(8)) + c("bold", visible(f.title)))
-        for ln in textwrap.wrap(visible(f.why), width - 4):
+        for ln in wrap(visible(f.why), width - 4):
             out.append("    " + ln)
         letters = "ABCDEF"
         for j, o in enumerate(f.options):
@@ -98,18 +102,19 @@ def render_text(r: Repo, findings: List[Finding], color: bool = False, width: in
             for s in o.steps:
                 note = visible(s.note)
                 if s.cmd:
-                    line = "$ " + visible(s.cmd)
-                    out.append("       " + c("cyan", line) + (c("dim", "   # " + note) if note and len(line) + len(note) < width - 14 else ""))
-                    if note and len(line) + len(note) >= width - 14:
-                        for ln in textwrap.wrap(note, width - 11):
-                            out.append("         " + c("dim", ln))
+                    # the note goes below: zsh, the default on macOS, has no comments in a pasted line and would run "# note" too
+                    out.append("       " + c("cyan", "$ " + visible(s.cmd)))
+                    for ln in wrap(note, width - 11) if note else ():
+                        out.append("         " + c("dim", ln))
                 else:
-                    for k, ln in enumerate(textwrap.wrap(note, width - 11)):
+                    for k, ln in enumerate(wrap(note, width - 11)):
                         out.append("       " + ("- " if k == 0 else "  ") + ln)
         out.append("")
     if risky:
-        out.append(c("dim", "Before a [%s] or [%s] command, bookmark where you are:" % (HISTORY.split()[0], "can lose")))
-        out.append(c("dim", "  git branch backup-before-sos   # keeps your commits, not edits you have not committed"))
+        for ln in wrap("Before a [%s] or [%s] command, bookmark where you are (keeps your commits, not edits you have not "
+                       "committed):" % (HISTORY.split()[0], "can lose"), width):
+            out.append(c("dim", ln))
+        out.append(c("dim", "  git branch backup-before-sos"))
     if os.name == "nt":
         out.append(c("dim", "Paste the commands into PowerShell, not cmd.exe or Git Bash: the quoting is different."))
     out.append(c("dim", "gitsos only read your repository. Copy the commands you want; nothing was run."))
