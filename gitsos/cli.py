@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import sys
 import tempfile
@@ -13,7 +14,41 @@ from .repo import NotARepo, Repo
 from . import sandbox
 
 
+def _windows_colour() -> bool:
+    """Ask an older Windows console for colour. Without it, it prints the codes themselves."""
+    try:
+        import ctypes
+        kernel, mode = ctypes.windll.kernel32, ctypes.c_ulong()
+        out = kernel.GetStdHandle(-11)
+        return bool(kernel.GetConsoleMode(out, ctypes.byref(mode)) and kernel.SetConsoleMode(out, mode.value | 4))
+    except (ImportError, AttributeError, OSError):
+        return False
+
+
+def _wants_colour() -> bool:
+    return sys.stdout.isatty() and not os.environ.get("NO_COLOR") and (os.name != "nt" or _windows_colour())
+
+
+def _show(text: str) -> None:
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError as e:
+        if e.errno not in (errno.EPIPE, errno.EINVAL):
+            raise
+        # `... | head` has seen enough. Without this line, Python complains about it again when it ends.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        print("\ngitsos: stopped", file=sys.stderr)
+        return 130
+
+
+def _main(argv) -> int:
     ap = argparse.ArgumentParser(
         prog="gitsos",
         description="Read a git repository's state and say what went wrong and how to fix it. Read-only.",
@@ -49,14 +84,14 @@ def main(argv=None) -> int:
         a.path = sandbox.build(a.sandbox, dest)
         print("Created a throwaway repository: %s\n(it lives in a temp folder; delete it when you are done)\n" % a.path)
 
-    color = a.color == "always" or (a.color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ)
+    color = a.color == "always" or a.color == "auto" and _wants_colour()
     try:
         repo = Repo(a.path)
         findings = diagnose(repo, deep=a.deep, max_age_days=a.days, include_copies=a.include_copies)
     except (NotARepo, GitMissing, Refused) as e:
         print("gitsos: %s" % e, file=sys.stderr)
         return 2
-    print(render_json(repo, findings) if a.json else render_text(repo, findings, color=color), end="")
+    _show(render_json(repo, findings) if a.json else render_text(repo, findings, color=color))
     return 1 if any(f.severity == "stuck" for f in findings) else 0
 
 
