@@ -78,6 +78,19 @@ class Diagnosis(helpers.SandboxCase):
         self.assertEqual(f.severity, "stuck")
         self.assertIn("app.py", str(f.options[0].steps[1].cmd))
 
+    def test_conflicts_that_leave_no_note(self):
+        """`git commit` refuses in all of these, so "Nothing looks wrong" would be false."""
+        for cmd in (("merge", "--squash", "feature"), ("cherry-pick", "-n", "feature~1"), ("checkout", "-m", "feature")):
+            with self.subTest(cmd):
+                repo = self.make("squash-conflict")
+                self.g(repo, "reset", "-q", "--merge")
+                if cmd[0] == "checkout":
+                    sandbox.write(repo, "app.py", "def greet():\n    return 'edited'\n")
+                sandbox.git(repo, *cmd, check=False)
+                self.assertEqual(self.ids(repo), ["unresolved"])
+        self.assertNotIn("unresolved", self.ids(self.make("merge-conflict")))
+        self.assertNotIn("unresolved", self.ids(self.make("stash-conflict")))
+
     def test_rebase_conflict_mentions_swapped_ours_theirs(self):
         repo = self.make("rebase-conflict")
         f = self.get(repo, "rebase")

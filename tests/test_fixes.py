@@ -277,6 +277,22 @@ class Fixes(helpers.SandboxCase):
         self.get(repo, "bisect")
         self.assertFalse(os.path.exists(os.path.join(repo, "written")))
 
+    def test_resolve_a_squash_conflict(self):
+        repo = self.make("squash-conflict")
+        sandbox.write(repo, "app.py", "def greet():\n    return 'both'\n")
+        self.run_option(repo, self.get(repo, "unresolved"), "resolve")
+        self.assertNotIn("unresolved", self.ids(repo))
+        self.g(repo, "commit", "-q", "-m", "Squash")
+        self.assertEqual(self.g(repo, "ls-files"), "app.py\nlogin.py\nnav.py\ntest_app.py")
+
+    def test_give_up_a_squash_conflict(self):
+        repo = self.make("squash-conflict")
+        sandbox.write(repo, "login.py", "edited\n")
+        sandbox.write(repo, "new.txt", "mine\n")
+        self.run_option(repo, self.get(repo, "unresolved"), "undo")
+        self.assertEqual(self.g(repo, "status", "--porcelain"), "M login.py\n?? new.txt")
+        self.assertEqual(read(os.path.join(repo, "login.py")), "edited\n")
+
     def test_leave_bisect(self):
         repo = self.make("bisect")
         self.run_option(repo, self.get(repo, "bisect"), "reset")

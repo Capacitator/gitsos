@@ -15,6 +15,7 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 | `am` | STUCK | `rebase-apply/applying` | continue, skip, abort |
 | `bisect` | STUCK | `BISECT_LOG` | `git bisect reset` |
 | `stash-conflict` | STUCK | conflicted files, no operation in progress, and a stash holds exactly the incoming version of each of them (`git status`, `git diff --raw`) | resolve and `git add`; take the stash's version; `git reset --merge`; then `git stash drop` |
+| `unresolved` | STUCK | conflicted files, no operation in progress and no such stash: `git merge --squash`, `git cherry-pick -n`, `git apply --3way`, `git checkout -m` | resolve and `git add`; `git reset --merge` |
 | `detached-head` | CAREFUL if commits exist that no branch/tag/remote has, else TIP | `HEAD` is not a branch | save to a new branch, or go back to the previous branch (taken from the reflog) |
 | `lost-commits` | CAREFUL | commits in the HEAD reflog (last 30 days) that no ref can reach (`git rev-list <shas> --not --all`), minus old copies of amended/rebased commits and branches that were squash-merged | put it on a new branch; or, if that leaves nothing behind, move the current branch to it |
 | `dropped-stash` | CAREFUL | `--deep`: unreachable commits with 2+ parents and a `WIP on`/`On` subject (`git fsck`) | `git stash apply <sha>` |

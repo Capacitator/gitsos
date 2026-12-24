@@ -241,6 +241,22 @@ def stash_conflict(r: Repo) -> List[Finding]:
         % (len(files), "" if len(files) == 1 else "s"), opts)]
 
 
+def unresolved(r: Repo) -> List[Finding]:
+    """Conflicts of commands that leave no note in .git about what they were doing."""
+    files = r.conflicted_files() if r.status["conflicted"] and not r.operation else []
+    if not files:
+        return []
+    return [Finding(
+        "unresolved", STUCK, "%d file%s with an unresolved conflict" % (len(files), "" if len(files) == 1 else "s"),
+        "No merge or rebase is waiting, but git refuses to commit or switch until this is solved. It can come from "
+        "`git merge --squash`, `git cherry-pick -n`, `git apply --3way`, `git checkout -m` or a stash that is gone. In the "
+        "files, the part after <<<<<<< is what you had and the part after ======= is what came in.",
+        [Option("resolve", "Resolve the conflict, then commit as usual", SAFE, resolve_steps(files)),
+         Option("undo", "Or give up: put the files back as they are in your last commit", LOSES,
+                [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away; edits in "
+                                           "other files stay")])])]
+
+
 def detached_head(r: Repo) -> List[Finding]:
     if r.branch is not None or not r.head or r.operation in ("rebase", "bisect", "am"):
         return []
@@ -525,12 +541,12 @@ def diagnose(r: Repo, deep: bool = False, max_age_days: int = 30, include_copies
     found: List[Finding] = []
     found += index_lock(r)
     found += in_progress(r)
-    stash = stash_conflict(r)
-    found += stash
+    conflict = stash_conflict(r) or unresolved(r)
+    found += conflict
     found += detached_head(r)
     lost = lost_commits(r, max_age_days, include_copies)
     found += lost
-    if not stash:  # git refuses most of these commands while files are conflicted
+    if not conflict:  # git refuses most of these commands while files are conflicted
         found += diverged_or_behind(r)
         found += wrong_branch(r)
         found += no_upstream(r)
