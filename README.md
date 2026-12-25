@@ -11,12 +11,10 @@ searching Stack Overflow for the right incantation. The usual answers say "if A 
 leave you to work out which one you are in. `gitsos` looks at the repository and works that out for you.
 
 ```bash
-pipx install git+https://github.com/Capacitator/gitsos
+pipx install gitsos
 cd my-broken-repo
 gitsos
 ```
-
-`gitsos` is not on PyPI. If you see a package with this name there, it is not from this project.
 
 It also works as `git sos`, and from a clone without installing: `python3 /path/to/gitsos/gitsos`.
 

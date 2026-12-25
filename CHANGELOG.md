@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- First version on PyPI: `pipx install gitsos`. The code is the same as 0.2.0.
+
 ## 0.2.0
 
 - Names an ignored file (such as `.env`) before a suggested command that makes git overwrite it, and no longer calls that command `[safe]`.

@@ -11,12 +11,10 @@ buscando en Stack Overflow el conjuro adecuado. Las respuestas habituales dicen 
 te dejan averiguar en cuál de los dos casos estás. `gitsos` mira el repositorio y lo averigua por ti.
 
 ```bash
-pipx install git+https://github.com/Capacitator/gitsos
+pipx install gitsos
 cd my-broken-repo
 gitsos
 ```
-
-`gitsos` no está en PyPI. Si ves allí un paquete con este nombre, no es de este proyecto.
 
 También funciona como `git sos`, y desde un clon sin instalar: `python3 /path/to/gitsos/gitsos`.
 
