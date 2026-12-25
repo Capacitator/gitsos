@@ -134,16 +134,52 @@ def unreadable(r: Repo) -> List[Finding]:
                     + problem[:300], opts)]
 
 
+def modify_delete(r: Repo) -> List[Finding]:
+    if not r.missing_side:
+        return []
+    here, there = {
+        "merge": ("Your branch", "The incoming branch"),
+        "rebase": ("The branch you are rebasing onto", "The commit being replayed"),
+        "cherry-pick": ("Your branch", "The commit you are copying"),
+        "revert": ("Your branch", "The change that undoes the commit"),
+    }.get(r.operation, ("Our side (git calls it 'ours')", "The other side (git calls it 'theirs')"))
+    found = []
+    for path, code in r.missing_side.items():
+        if code == "DD":
+            why = "Both sides removed the file at this path. If the file was renamed, check the new names too."
+        elif code in ("AU", "UA"):
+            why = "Only %s has a file with this name. It may have been renamed." % (here if code == "AU" else there).lower()
+        else:
+            why = "%s deleted this file. The other side edited it." % (here if code == "DU" else there)
+        opts = []
+        # A control character turns into a wildcard when printed. Never let git rm match a different file.
+        name = qpath(path) if path.isprintable() else None
+        exists = os.path.lexists(os.path.join(r.cwd, path))
+        if exists:
+            opts.append(Option("keep", "Keep the file", SAFE,
+                               [Step("git add -- " + name if name else None, "" if name else "use git add with the original name")]))
+        note = "this throws away the edits" if exists else "the file is already gone from your folder"
+        opts.append(Option("delete", "Delete the file" if exists else "Confirm the deletion", LOSES,
+                           [Step("git rm -- " + name if name else None, note if name else "use git rm with the original name")]))
+        found.append(Finding("modify-delete", STUCK, "Conflict in %s" % path, why, opts))
+    return found
+
+
 def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
+    first = []
+    if r.missing_side:
+        first.append(Step(None, "first choose what to do with each file above"))
+        files = [f for f in files if f not in r.missing_side]
+        if not files:
+            return first
     libs = r.submodule_conflicts
-    first = [Step(None, "%s is a submodule: HEAD wants commit %s and the other side %s. Go into that folder, check out or merge "
+    first += [Step(None, "%s is a submodule: HEAD wants commit %s and the other side %s. Go into that folder, check out or merge "
                         "the commit you need there, and come back" % (f, *(s[:12] if s.strip("0") else "(none)" for s in (a, b))))
              for f, (a, b) in libs.items() if f in files]
     if r.setting("core.sparseCheckout") == "true":
         first.append(Step(None, "if git says that a file is outside of your sparse checkout, use `git add --sparse` for it"))
     if first and all(f in libs for f in files):
         return first + [Step("git add -- " + b) for b in batches(files)]
-    # a file that was deleted on one side has no markers either, but there --ours or --theirs can fail
     plain = r.without_markers([f for f in files if f in r.both_changed])
     note = []
     if plain:
@@ -229,9 +265,11 @@ def in_progress(r: Repo) -> List[Finding]:
 
     if op == "merge":
         if files:
-            why = ("A merge is waiting for you, with conflicting changes from both sides in %d file%s. "
-                   "In the files, the part between <<<<<<< HEAD and ======= is YOUR branch, the part "
-                   "after ======= is the incoming branch." % (len(files), "" if len(files) == 1 else "s"))
+            why = ("A merge is waiting for you, with conflicting changes from both sides in %d file%s."
+                   % (len(files), "" if len(files) == 1 else "s"))
+            if r.both_changed:
+                why += (" In the files, the part between <<<<<<< HEAD and ======= is YOUR branch, the part "
+                        "after ======= is the incoming branch.")
             fin = conflict_steps + [Step("git commit", "finishes the merge")]
         else:
             why = "A merge has no conflicts left but is not finished yet: it needs a commit."
@@ -308,7 +346,7 @@ def stash_conflict(r: Repo) -> List[Finding]:
     add = [s for s in steps if s.cmd]
     opts = [Option("resolve", "Resolve the conflict and keep both", SAFE, steps)]
     # A control character is printed as "?", which git reads as a wildcard: this command could then overwrite another file.
-    if found["all_exist"] and not any(ord(c) < 32 or ord(c) == 127 for f in files for c in f):
+    if found["all_exist"] and not r.missing_side and not any(ord(c) < 32 or ord(c) == 127 for f in files for c in f):
         opts.append(Option("theirs", "Or take the version from the stash for every conflicted file", LOSES,
                            [Step("git checkout --theirs -- " + b, "'theirs' is the stash here; conflicts you already "
                                  "fixed are thrown away" if i == 0 else "")
@@ -330,12 +368,13 @@ def stash_conflict(r: Repo) -> List[Finding]:
                stage_first(r) + [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown away")]),
         Option("drop", "Afterwards, when you have checked that nothing is missing: delete the stash", LOSES, drop),
     ]
+    markers = (" In the files, the part after <<<<<<< is what your branch has and the part "
+               "after ======= comes from the stash.") if r.both_changed else ""
     return [Finding(
         "stash-conflict", STUCK, "Your stash conflicts with newer changes",
         "`git stash pop` (or apply) stopped halfway: %d file%s changed both in the stash and on your branch. Nothing is "
-        "lost, the stash is still in the list. In the files, the part after <<<<<<< is what your branch has and the part "
-        "after ======= comes from the stash. You cannot commit until this is resolved."
-        % (len(files), "" if len(files) == 1 else "s"), opts)]
+        "lost, the stash is still in the list.%s You cannot commit until this is resolved."
+        % (len(files), "" if len(files) == 1 else "s", markers), opts)]
 
 
 def unresolved(r: Repo) -> List[Finding]:
@@ -343,12 +382,13 @@ def unresolved(r: Repo) -> List[Finding]:
     files = r.conflicted_files() if r.status["conflicted"] and not r.operation else []
     if not files:
         return []
+    markers = (" In the files, the part after <<<<<<< is what you had and the part after ======= is what came in. Only after "
+               "`git checkout -m` it is the other way round: what you had is the part that ends with >>>>>>> local.")
     return [Finding(
         "unresolved", STUCK, "%d file%s with an unresolved conflict" % (len(files), "" if len(files) == 1 else "s"),
         "No merge or rebase is waiting, but git refuses to commit or switch until this is solved. It can come from "
-        "`git merge --squash`, `git cherry-pick -n`, `git apply --3way`, `git checkout -m` or a stash that is gone. In the "
-        "files, the part after <<<<<<< is what you had and the part after ======= is what came in. Only after "
-        "`git checkout -m` it is the other way round: what you had is the part that ends with >>>>>>> local.",
+        "`git merge --squash`, `git cherry-pick -n`, `git apply --3way`, `git checkout -m` or a stash that is gone."
+        + (markers if r.both_changed else ""),
         [Option("resolve", "Resolve the conflict, then commit as usual", SAFE, resolve_steps(r, files)),
          Option("undo", "Or give up: put the files back as they are in your last commit", LOSES,
                 stage_first(r) + [Step("git reset --merge", "conflicts you already fixed and anything that is staged are thrown "
@@ -727,6 +767,7 @@ def diagnose(r: Repo, deep: bool = False, max_age_days: int = 30, include_copies
     damaged = unreadable(r)
     if damaged:
         return found + damaged
+    found += modify_delete(r)
     found += in_progress(r)
     conflict = stash_conflict(r) or unresolved(r)
     found += conflict
