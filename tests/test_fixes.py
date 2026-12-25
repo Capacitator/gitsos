@@ -71,6 +71,63 @@ class Fixes(helpers.SandboxCase):
         self.assertNotIn("merge", self.ids(repo))
         self.assertEqual(self.g(repo, "status", "--porcelain"), "")
 
+    def test_modify_delete(self):
+        for key, risk in (("keep", SAFE), ("delete", LOSES)):
+            with self.subTest(key=key):
+                repo = self.make("modify-delete")
+                f = self.get(repo, "modify-delete")
+                self.assertEqual(next(o.risk for o in f.options if o.key == key), risk)
+                self.run_option(repo, f, key)
+                self.assertEqual(self.g(repo, "ls-files", "-u"), "")
+                self.assertEqual(os.path.exists(os.path.join(repo, "app.py")), key == "keep")
+                if key == "keep":
+                    self.assertEqual(self.g(repo, "show", ":app.py"), self.g(repo, "show", "feature:app.py"))
+                self.run_option(repo, self.get(repo, "merge"), "finish")
+                self.assertEqual(self.g(repo, "status", "--porcelain"), "")
+
+    def test_modify_delete_alongside_a_text_conflict(self):
+        repo = self.make("clean")
+        name = "-John's notes.txt"
+        self.g(repo, "mv", "--", "login.py", name)
+        self.g(repo, "commit", "-m", "Rename")
+        self.g(repo, "switch", "-c", "feature")
+        sandbox.write(repo, name, "edited\n")
+        sandbox.write(repo, "app.py", "feature\n")
+        self.g(repo, "commit", "-am", "Edit both")
+        self.g(repo, "switch", "main")
+        self.g(repo, "rm", "--", name)
+        sandbox.commit(repo, "app.py", "main\n", "Delete one and edit the other")
+        sandbox.git(repo, "merge", "feature", check=False)
+        sub = os.path.join(repo, "sub")
+        os.mkdir(sub)
+        merge = self.get(sub, "merge")
+        self.assertIn("<<<<<<<", str(merge.options[0].steps))
+        self.assertNotIn("notes.txt", str(merge.options[0].steps))
+        self.run_option(sub, self.get(sub, "modify-delete"), "delete")
+        self.assertEqual(self.g(repo, "diff", "--name-only", "--diff-filter=U"), "app.py")
+        sandbox.write(repo, "app.py", "both\n")
+        self.run_option(sub, merge, "finish")
+        self.assertEqual(self.g(repo, "ls-files", "--", name), "")
+        self.assertEqual(self.g(repo, "show", "HEAD:app.py"), "both")
+
+    def test_renamed_to_two_different_names(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-c", "feature")
+        self.g(repo, "mv", "app.py", "new.py")
+        self.g(repo, "commit", "-m", "Rename on feature")
+        self.g(repo, "switch", "main")
+        self.g(repo, "mv", "app.py", "main.py")
+        self.g(repo, "commit", "-m", "Rename on main")
+        sandbox.git(repo, "merge", "feature", check=False)
+        choices = {f.title: f for f in self.findings(repo) if f.id == "modify-delete"}
+        self.assertIn("Only your branch", choices["Conflict in main.py"].why)
+        self.assertIn("Only the incoming branch", choices["Conflict in new.py"].why)
+        self.assertEqual([o.key for o in choices["Conflict in app.py"].options], ["delete"])
+        for title, f in choices.items():
+            self.run_option(repo, f, "keep" if title == "Conflict in new.py" else "delete")
+        self.assertEqual(self.g(repo, "ls-files", "-u"), "")
+        self.assertEqual(self.g(repo, "show", ":new.py"), self.g(repo, "show", "feature:new.py"))
+
     def test_finish_merge(self):
         repo = self.make("merge-conflict")
         sandbox.write(repo, "app.py", "def greet():\n    return 'both'\n")
