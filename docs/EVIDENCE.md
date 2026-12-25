@@ -66,29 +66,6 @@ for example). gitsos was worse at: a 120 MB file in a commit (whygit), a file de
 whygit), getting a deleted file back (ugit), and commits of a removed worktree (git-undo, git-finds). No tool brought back
 files deleted by `git clean` or edits lost by `git checkout`.
 
-## Honest expectations
-
-Realistic outcome is "hundreds of stars if it is genuinely right and well launched", ceiling about the
-1.5 k of the neighbours. Not tens of thousands. The advantage over Round 1's niche: the audience is every
-git user (students first), not a security niche, and the problem never goes away.
-
-## Ideas considered and rejected
-
-- **Offline `explainshell` CLI** (measured). Demand is huge: `idank/explainshell` 14,396 stars; HN 1,372 / 775 / 329 pts;
-  the issue "Command line version" is open since 2013 with 27 reactions, plus 4 more issues asking for CLI/offline.
-  But supply already has ~6 tiny offline clones (sheer 4, cmdxray 5, uhh 2, ugh 0, explain-command 16 from 2015) plus
-  shell.how 271 stars, and parsing man pages well is a hard accuracy problem (BSD vs GNU pages). Same "crowded with
-  tiny repos" shape as Round 1. Runner-up idea.
-- **LaTeX error explainer, metadata scrubber for files**: GitHub search found 0 clear neighbours for the first and only
-  an old Tor `MAT` (131 stars) for the second, but I found no proof of demand (no HN/SO numbers gathered), so I did not pick them. Not rejected on merit, just unproven.
-- From Round 1 (not re-measured): bank-statement PDF to CSV, Hinglish to Devanagari, ATS resume checker, WhatsApp chat analyzer, Taiwan address romanizer.
-
-## Lessons from Round 1 applied
-
-1. Demand measured in views/points/stars, not anecdotes. 2. Broad audience (anyone who uses git).
-3. Neighbours' weaknesses read from their own issues and push dates. 4. README opens with a real rendered output.
-5. Every claim in the README is backed by a test that creates a real repository.
-
 ## Measured noise on real repositories (21 Dec 2026)
 
 gitsos was run read-only on 182 git repositories on the author's Mac: 0 `STUCK`, 1 `CAREFUL`, 62 `TIP`.

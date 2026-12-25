@@ -16,6 +16,8 @@ cd my-broken-repo
 gitsos
 ```
 
+`gitsos` is not on PyPI. If you see a package with this name there, it is not from this project.
+
 It also works as `git sos`, and from a clone without installing: `python3 /path/to/gitsos/gitsos`.
 
 - **On Windows**, paste suggested commands into PowerShell, not cmd.exe or Git Bash. On macOS and Linux, use a POSIX shell.
