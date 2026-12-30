@@ -23,7 +23,7 @@ También funciona como `git sos`, y desde un clon sin instalar: `python3 /path/t
   Las pruebas comprueban que ningún archivo de `.git` cambia y que no se inicia ningún programa ni hook que traiga el repositorio.
 - **Python 3.9+ puro, sin dependencias, sin red, sin IA, sin cuenta.** Funciona sin conexión.
 - **Cada sugerencia lleva una etiqueta**: `[safe]`, `[rewrites history]` o `[can lose uncommitted work]`.
-- **Los comandos sugeridos están probados.** La suite de pruebas construye 19 repositorios rotos y muchas variantes, pega los comandos
+- **Los comandos sugeridos están probados.** La suite de pruebas construye 20 repositorios rotos y muchas variantes, pega los comandos
   exactamente como se imprimen y comprueba con git puro que el problema desapareció y no se perdió nada.
 
 ## Pruébalo sin arriesgar nada

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- When one side deleted a file and the other edited it, says which side deleted it and gives both commands: keep the file or delete it.
+  Before, it told you to look for `<<<<<<<` lines that are not there. By @KangW1201 (#15).
+- New practice repository: `gitsos --sandbox modify-delete`.
+
 ## 0.2.1
 
 - First version on PyPI: `pipx install gitsos`. The code is the same as 0.2.0.

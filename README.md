@@ -23,7 +23,7 @@ It also works as `git sos`, and from a clone without installing: `python3 /path/
   Tests check that no file in `.git` changes, and that no program or hook that the repository brings along is started.
 - **Plain Python 3.9+, no dependencies, no network, no AI, no account.** Works offline.
 - **Every suggestion is labelled** `[safe]`, `[rewrites history]` or `[can lose uncommitted work]`.
-- **The suggested commands are tested.** The test suite builds 19 broken repositories and many variants of them, pastes
+- **The suggested commands are tested.** The test suite builds 20 broken repositories and many variants of them, pastes
   the commands exactly as printed, and checks with plain git that the problem is gone and nothing was lost.
 
 ## Try it without risking anything
@@ -45,6 +45,7 @@ Both pictures are real output (made by `tools/make_demo.py`), not mock-ups.
 | You are... | gitsos tells you |
 |---|---|
 | in the middle of a **rebase, merge, cherry-pick, revert, am or bisect** | which step, which files conflict, how to finish, skip or abort. In a rebase it warns that *ours* and *theirs* are swapped. |
+| in a conflict where **one side deleted the file** | which side deleted it, and the commands to keep it or to delete it |
 | stuck after a **`git stash pop` that conflicted** | that the stash is still there, how to resolve or undo it, and when to drop the stash |
 | holding **conflicted files, with no merge or rebase in sight** (`merge --squash`, `cherry-pick -n`) | where that comes from, how to resolve it or give up |
 | holding **commits that no branch points to** (after `reset --hard`, a deleted branch, a switch away from a detached HEAD) | the commit, when you had it, and a one-line command that puts it on a branch |
