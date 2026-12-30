@@ -281,12 +281,24 @@ class Repo:
         path = self.g("for-each-ref", "--format=%(worktreepath)", "--", ref) or ""
         return "" if not path or os.path.exists(path) and os.path.samefile(path, self.top) else path
 
+    @functools.cached_property
+    def _unmerged(self):
+        """Unmerged status rows, with the file name (which can contain spaces) in the last field."""
+        out = run(self.top, "status", "--porcelain=v2", "-z", "--untracked-files=no", *NOT_INSIDE)[1]
+        return [e.split(" ", 10) for e in out.split("\0") if e.startswith("u ")]
+
     @property
     def submodule_conflicts(self) -> Dict[str, List[str]]:
         """Conflicted submodules, each with the commit that our side and the other side want."""
-        out = run(self.top, "status", "--porcelain=v2", "-z", "--untracked-files=no", *NOT_INSIDE)[1]
-        rows = [e.split(" ", 10) for e in out.split("\0") if e.startswith("u ")]
-        return {self.from_here(row[10]): row[8:10] for row in rows if "160000" in row[4:6]}
+        return {self.from_here(row[10]): row[8:10] for row in self._unmerged if "160000" in row[4:6]}
+
+    @functools.cached_property
+    def missing_side(self) -> Dict[str, str]:
+        """Conflicts where at least one side has no file at this path."""
+        if not self.status["conflicted"]:
+            return {}
+        return {self.from_here(row[10]): row[1] for row in self._unmerged
+                if row[1] in ("DU", "UD", "AU", "UA", "DD") and "160000" not in row[3:6]}
 
     def without_markers(self, files: List[str]) -> List[str]:
         """Conflicted files that exist but have no <<<<<<< line: git cannot merge a binary file or a symlink, and leaves

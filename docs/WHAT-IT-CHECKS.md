@@ -10,6 +10,7 @@ Every command is labelled `safe`, `rewrites history` (moves a branch; the old po
 | `index-lock` | STUCK | `index.lock`, `HEAD.lock`, `config.lock`, `packed-refs.lock` or the lock of the current branch exists in `.git` | delete it (safe if no git process is running) |
 | `unreadable` | STUCK | `git status` or `git rev-list --all` fails: a damaged index, commit or branch file | copy the folder, `git fsck`, new index, branch back to its last readable commit, fresh clone. Nothing else is reported then. |
 | `rebase` | STUCK | `rebase-merge/` or `rebase-apply/` in the git dir | continue, skip, abort (no skip when it stopped at an `edit`, `exec` or `break` of yours). Step number from `msgnum`/`end`. |
+| `modify-delete` | STUCK | a conflicted file is missing on one or both sides (`git status`, DU, UD, AU, UA, DD) | choose for each file before continuing. Keep the copy in your folder with `git add`, or delete it with `git rm` (throws away edits). If both sides renamed it, check the new names and confirm removal of the old one. |
 | `merge` | STUCK | `MERGE_HEAD` | finish (resolve, `git add`, `git commit`), abort |
 | `cherry-pick` | STUCK | `CHERRY_PICK_HEAD`, or `pick` in `sequencer/todo` | continue (or skip, when nothing is left to commit), abort |
 | `revert` | STUCK | `REVERT_HEAD`, or `revert` in `sequencer/todo` | continue (or skip, when nothing is left to commit), abort |

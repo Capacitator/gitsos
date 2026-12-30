@@ -77,6 +77,25 @@ class Diagnosis(helpers.SandboxCase):
         f = self.get(repo, "merge")
         self.assertEqual(f.severity, "stuck")
         self.assertIn("app.py", str(f.options[0].steps[1].cmd))
+        self.assertNotIn("modify-delete", self.ids(repo))
+        self.assertEqual(f.why, "A merge is waiting for you, with conflicting changes from both sides in 1 file. "
+                         "In the files, the part between <<<<<<< HEAD and ======= is YOUR branch, the part "
+                         "after ======= is the incoming branch.")
+        self.assertEqual(f.options[0].steps[0].note, "open each conflicted file and look for the lines <<<<<<<, "
+                         "======= and >>>>>>>; keep the version you want and delete those three marker lines")
+
+    def test_modify_delete(self):
+        repo = self.make("modify-delete")
+        self.assertIn("Your branch deleted", self.get(repo, "modify-delete").why)
+        self.assertNotIn("<<<<<<<", str(self.findings(repo)))
+        self.g(repo, "merge", "--abort")
+        self.assertNotIn("modify-delete", self.ids(repo))
+        self.g(repo, "switch", "feature")
+        sandbox.git(repo, "merge", "main", check=False)
+        self.assertIn("The incoming branch deleted", self.get(repo, "modify-delete").why)
+        self.g(repo, "merge", "--abort")
+        sandbox.git(repo, "rebase", "main", check=False)
+        self.assertIn("The branch you are rebasing onto deleted", self.get(repo, "modify-delete").why)
 
     def test_no_repository_up_to_the_mount_point(self):
         said = "fatal: not a git repository (or any parent up to mount point /home)\nStopping at filesystem boundary."

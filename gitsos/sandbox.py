@@ -137,6 +137,17 @@ def merge_conflict(dest):
     return repo
 
 
+def modify_delete(dest):
+    repo, _ = base(dest)
+    git(repo, "switch", "-q", "-c", "feature")
+    commit(repo, "app.py", "def greet():\n    return 'hi'\n", "Change greeting")
+    git(repo, "switch", "-q", "main")
+    git(repo, "rm", "app.py")
+    git(repo, "commit", "-q", "-m", "Remove greeting")
+    git(repo, "merge", "feature", check=False)
+    return repo
+
+
 def rebase_conflict(dest):
     repo, _ = base(dest)
     git(repo, "switch", "-q", "-c", "feature")
@@ -252,7 +263,7 @@ SCENARIOS = {
     "clean": clean, "wrong-branch": wrong_branch, "reset-hard": reset_hard,
     "deleted-branch": deleted_branch, "squash-merged": squash_merged,
     "detached-work": detached_work,
-    "merge-conflict": merge_conflict, "rebase-conflict": rebase_conflict,
+    "merge-conflict": merge_conflict, "modify-delete": modify_delete, "rebase-conflict": rebase_conflict,
     "cherry-pick-conflict": cherry_pick_conflict, "diverged": diverged, "behind": behind,
     "rewritten-after-push": rewritten_after_push,
     "lock-file": lock_file, "amended": amended, "dropped-stash": dropped_stash,
@@ -269,6 +280,7 @@ DESCRIPTIONS = {
     "squash-merged": "deleted a branch after its changes were squash-merged",
     "detached-work": "committed while on a detached HEAD",
     "merge-conflict": "a merge stopped on a conflict",
+    "modify-delete": "a merge where one branch deleted a file and the other edited it",
     "rebase-conflict": "a rebase stopped on a conflict",
     "cherry-pick-conflict": "a cherry-pick stopped on a conflict",
     "diverged": "you and the server both have new commits (push rejected)",
