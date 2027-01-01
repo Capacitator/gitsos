@@ -919,6 +919,7 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, f, "rescue")
         self.assertNotIn("lost-commits", self.ids(repo))
         repo = self.make("detached-work")
+        sandbox.commit(repo, "more.py", "x = 1\n", "More")  # two: one that is made in the same second as another looks like a copy of it
         self.g(repo, "switch", "-q", "--orphan", "pages")
         self.run_option(repo, self.get(repo, "lost-commits"), "rescue")
         repo = self.make("clean")  # nothing is lost here

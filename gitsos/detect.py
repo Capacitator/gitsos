@@ -371,7 +371,7 @@ def in_progress(r: Repo) -> List[Finding]:
     if op == "bisect":
         start = r.read("BISECT_START") or "HEAD"  # a branch, or an id
         move = in_the_way(r, "refs/heads/" + start) or in_the_way(r, start)
-        made = int(r.g("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes", start) or 0)
+        made = int(r.g("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes") or 0)
         if made:
             move.insert(0, Step("git branch rescued-work", "keeps the %d commit%s you made during the bisect; pick any name that is still free"
                                 % (made, "" if made == 1 else "s")))
