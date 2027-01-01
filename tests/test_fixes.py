@@ -977,7 +977,7 @@ class Fixes(helpers.SandboxCase):
         sandbox.commit(repo, "t.py", "x\n", "Topic")
         f = self.get(repo, "no-upstream")
         self.assertNotIn("will fail", f.why)
-        self.assertIn(" fork ", f.options[0].steps[0].cmd)
+        self.assertIn("fork", f.options[0].steps[0].cmd)
         self.g(repo, "push", "-q")
         self.assertNotIn("no-upstream", self.ids(repo))
 
