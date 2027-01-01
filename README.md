@@ -23,7 +23,7 @@ It also works as `git sos`, and from a clone without installing: `python3 /path/
   Tests check that no file in `.git` changes, and that no program or hook that the repository brings along is started.
 - **Plain Python 3.9+, no dependencies, no network, no AI, no account.** Works offline.
 - **Every suggestion is labelled** `[safe]`, `[rewrites history]` or `[can lose uncommitted work]`.
-- **The suggested commands are tested.** The test suite builds 20 broken repositories and many variants of them, pastes
+- **The suggested commands are tested.** The test suite builds 20 practice repositories (18 broken ones, and two that only look like lost work) and many variants of them, pastes
   the commands exactly as printed, and checks with plain git that the problem is gone and nothing was lost.
 
 ## Try it without risking anything

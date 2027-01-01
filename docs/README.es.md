@@ -23,7 +23,7 @@ También funciona como `git sos`, y desde un clon sin instalar: `python3 /path/t
   Las pruebas comprueban que ningún archivo de `.git` cambia y que no se inicia ningún programa ni hook que traiga el repositorio.
 - **Python 3.9+ puro, sin dependencias, sin red, sin IA, sin cuenta.** Funciona sin conexión.
 - **Cada sugerencia lleva una etiqueta**: `[safe]`, `[rewrites history]` o `[can lose uncommitted work]`.
-- **Los comandos sugeridos están probados.** La suite de pruebas construye 20 repositorios rotos y muchas variantes, pega los comandos
+- **Los comandos sugeridos están probados.** La suite de pruebas construye 20 repositorios de práctica (18 rotos y dos que solo parecen trabajo perdido) y muchas variantes, pega los comandos
   exactamente como se imprimen y comprueba con git puro que el problema desapareció y no se perdió nada.
 
 ## Pruébalo sin arriesgar nada
@@ -45,13 +45,16 @@ Ambas imágenes son salida real (hechas con `tools/make_demo.py`), no maquetas.
 | Estás... | gitsos te dice |
 |---|---|
 | en mitad de un **rebase, merge, cherry-pick, revert, am o bisect** | en qué paso, qué archivos están en conflicto, cómo terminar, saltar o abortar. En un rebase avisa de que *ours* y *theirs* están intercambiados. |
+| en un conflicto donde **un lado borró el archivo** | qué lado lo borró y los comandos para conservarlo o borrarlo |
 | atascado después de un **`git stash pop` con conflictos** | que el stash sigue ahí, cómo resolverlo o deshacerlo, y cuándo eliminar el stash |
+| con **archivos en conflicto sin ningún merge ni rebase a la vista** (`merge --squash`, `cherry-pick -n`) | de dónde viene, cómo resolverlo o abandonarlo |
 | con **commits a los que ninguna rama apunta** (tras `reset --hard`, una rama borrada, salir de un HEAD detached) | el commit, cuándo lo tuviste y un comando de una línea que lo pone en una rama |
 | en un **HEAD detached** | si tienes commits sin guardar ahí y cómo conservarlos o dejarlos |
 | **divergido** del servidor (push rechazado) | por qué no hacer force-push y las dos salidas seguras |
 | **por detrás** del servidor | el único comando que no puede crear un conflicto |
 | hiciste **commits en `main`** que pertenecen a una rama de funcionalidad | cómo moverlos y restaurar `main`, conservando los cambios sin commit |
-| bloqueado por un **`.git/index.lock`** obsoleto | qué es y cuándo es seguro borrarlo |
+| bloqueado por un **archivo de bloqueo** obsoleto, como `.git/index.lock` | qué es y cuándo es seguro borrarlo |
+| con un **`.git` dañado** (disco lleno, corte de luz) | qué no puede leer git y cómo volver al último commit que sí puede |
 | **acabas de ejecutar** commit, amend, merge, pull, rebase o switch | cómo deshacer exactamente eso |
 | archivos en staging por error / rama nunca subida | consejos de una línea |
 | (`--deep`) eliminaste un **stash** | el commit que aplicar para recuperarlo |
@@ -63,9 +66,16 @@ Detalles y las reglas detrás de cada uno: [WHAT-IT-CHECKS.md](WHAT-IT-CHECKS.md
 En parte, y primero en el propio git: `git status` nombra una operación a medias y dice cómo seguir.
 [whygit](https://pypi.org/project/whygit/) es lo más parecido: también lee el estado del repositorio.
 [ugit](https://github.com/Bhupesh-V/ugit) y [git-undo](https://github.com/CedricPoint/git-undo) deshacen cosas, y
-[Oh Shit, Git!?!](https://ohshitgit.com) es la mejor hoja de trucos. De 30 repositorios rotos, gitsos arregló 20 (16 de los 16
-estados que conoce y 4 de otros 14), git-undo 12, whygit 11, ugit 11 y las pistas de `git status` 8. Cómo se midió:
-[EVIDENCE.md](EVIDENCE.md).
+en [lazygit](https://github.com/jesseduffield/lazygit) la tecla `z` deshace el último paso. [Oh Shit, Git!?!](https://ohshitgit.com) es la mejor hoja de trucos.
+
+Rompimos 30 repositorios, 16 de maneras para las que gitsos tiene un repositorio de práctica y otros 14:
+
+| | gitsos `--deep` | git-undo | whygit | ugit | pistas de `git status` |
+|---|---:|---:|---:|---:|---:|
+| arreglados, de los 16 | 16 | 8 | 9 | 7 | 7 |
+| arreglados, de los otros 14 | 4 | 4 | 2 | 4 | 1 |
+
+Así que gitsos es bueno en lo que conoce, y no mejor que los demás en lo que no. Cómo se midió: [EVIDENCE.md](EVIDENCE.md).
 
 ## Medido en repositorios reales
 
@@ -85,8 +95,10 @@ se muestran intencionadamente para cualquier commit de las últimas 24 horas que
 
 ## Límites (léelos)
 
-- No puede recuperar lo que git ya no tiene: cambios sin commit destruidos por `git checkout .` o
+- No puede recuperar lo que git ya no tiene: cambios que nunca pasaron por `git add` y que destruyó `git checkout .` o
   `git reset --hard`, o commits más antiguos que la caducidad del reflog de git (30 días para commits inalcanzables por defecto).
+- No busca los cambios que sí añadiste con `git add` antes de un `git reset --hard`. git los conserva un tiempo:
+  `git fsck --lost-found` los escribe en `.git/lost-found/other`, sin sus nombres.
 - Las heurísticas pueden equivocarse. Oculta los commits inalcanzables que parecen la copia antigua de un commit
   enmendado o con rebase (por ejemplo, mismo asunto y fecha de autor, o mismo asunto y padre). Usa `--include-copies` para verlos.
 - Mira una carpeta y su reflog de HEAD, y muestra los tres commits perdidos más recientes. No encuentra los commits hechos en un
