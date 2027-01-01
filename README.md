@@ -99,8 +99,10 @@ are intentionally shown for any commit from the last 24 hours that is not pushed
 
 ## Limits (read these)
 
-- It cannot recover what git no longer has: uncommitted edits destroyed by `git checkout .` or
+- It cannot recover what git no longer has: edits that were never staged and then destroyed by `git checkout .` or
   `git reset --hard`, or commits older than git's reflog expiry (30 days for unreachable commits by default).
+- It does not look for edits that you did stage before a `git reset --hard`. git still has those for a while:
+  `git fsck --lost-found` writes them to `.git/lost-found/other`, without their names.
 - Heuristics can be wrong. It hides unreachable commits that look like the old copy of an amended or rebased
   commit (for example the same subject and author date, or the same subject and parent). Use `--include-copies` to see them.
 - It looks at one folder and its HEAD reflog, and shows the three newest lost commits. Commits made in a linked worktree

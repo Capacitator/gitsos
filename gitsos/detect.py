@@ -40,6 +40,13 @@ def pushed(branch: str) -> str:
     return "refs/heads/" + branch if branch.startswith("+") else branch
 
 
+def own_branch(r: Repo) -> str:
+    """The same for a push to a branch of its own. With push.default=upstream, `git push origin feature` goes to the branch that
+    feature follows, and that can be main. So then name the place as well."""
+    name = pushed(r.branch)
+    return name + ":" + name if r.setting("push.default") in ("upstream", "tracking") and r.upstream_push else name
+
+
 def qpath(path: str) -> str:
     """Quote a file name for a git command. Shell quotes are not enough: git itself expands
     * ? [ and a leading ":" in a path, so a file called "*" would mean every file."""
@@ -67,9 +74,37 @@ def in_the_way(r: Repo, target: str, verb: str = "copy", rebase: bool = False) -
                        "is about to take its place" % (verb, what))]
 
 
+def hidden_edits(r: Repo) -> List[Step]:
+    """A first step for `git reset --hard`: some edits are neither shown by `git status` nor saved by `git stash`."""
+    files = r.assumed_unchanged
+    return [Step(None, "first copy %s somewhere else if you edited %s: git was told to ignore edits there (--assume-unchanged), so "
+                       "`git stash` does not save them, and this overwrites them" % (
+                           ", ".join(files[:5]) + (" and %d more" % (len(files) - 5) if len(files) > 5 else ""),
+                           "it" if len(files) == 1 else "them"))] if files else []
+
+
+def still_marked(r: Repo) -> List[Step]:
+    """Everything is staged, but the conflict is not solved: `git add .` does not look at what is in a file."""
+    files = r.staged_markers()
+    if not files:
+        return []
+    return [Step(None, "%s %s staged, but still %s the lines <<<<<<<, ======= and >>>>>>> of a conflict. Open %s, keep the version you want "
+                       "and delete those marker lines. If they belong there, go on" % (
+                           ", ".join(files[:5]) + (" and %d more" % (len(files) - 5) if len(files) > 5 else ""),
+                           *(("is", "has", "it") if len(files) == 1 else ("are", "have", "them"))))] + \
+           [Step("git add -- " + b) for b in batches(files)]
+
+
+SPARSE = "if git says that a file is outside of your sparse checkout, use `git add --sparse` or `git rm --sparse` for it"
+
+
 def switch(r: Repo, args: str, target: str, note: str = "") -> List[Step]:
     """`git switch`, which also overwrites ignored files unless told not to."""
     there = r.other_worktree(target) if target.startswith("refs/") else ""
+    if there and not os.path.exists(there):
+        return [Step("git worktree prune", "'%s' was open in the folder %s, which does not exist any more; this makes git forget that folder. "
+                     "Not if it is on a drive that is only not connected now" % (target[len("refs/heads/"):], there)),
+                *in_the_way(r, target, "move"), Step("git switch " + args, note)]
     if there:
         return [Step(None, "'%s' is open in another folder (a git worktree), and git does not open a branch twice. Go on there: %s"
                      % (target[len("refs/heads/"):], there))]
@@ -161,6 +196,8 @@ def modify_delete(r: Repo) -> List[Finding]:
         note = "this throws away the edits" if exists else "the file is already gone from your folder"
         opts.append(Option("delete", "Delete the file" if exists else "Confirm the deletion", LOSES,
                            [Step("git rm -- " + name if name else None, note if name else "use git rm with the original name")]))
+        if r.setting("core.sparseCheckout") == "true":
+            why += " " + SPARSE[0].upper() + SPARSE[1:] + "."
         found.append(Finding("modify-delete", STUCK, "Conflict in %s" % path, why, opts))
     return found
 
@@ -168,7 +205,8 @@ def modify_delete(r: Repo) -> List[Finding]:
 def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
     first = []
     if r.missing_side:
-        first.append(Step(None, "first choose what to do with each file above"))
+        first.append(Step(None, "first choose what to do with each file above" + (
+            "; " + SPARSE if r.setting("core.sparseCheckout") == "true" else "")))
         files = [f for f in files if f not in r.missing_side]
         if not files:
             return first
@@ -177,7 +215,7 @@ def resolve_steps(r: Repo, files: List[str]) -> List[Step]:
                         "the commit you need there, and come back" % (f, *(s[:12] if s.strip("0") else "(none)" for s in (a, b))))
              for f, (a, b) in libs.items() if f in files]
     if r.setting("core.sparseCheckout") == "true":
-        first.append(Step(None, "if git says that a file is outside of your sparse checkout, use `git add --sparse` for it"))
+        first.append(Step(None, SPARSE))
     if first and all(f in libs for f in files):
         return first + [Step("git add -- " + b) for b in batches(files)]
     plain = r.without_markers([f for f in files if f in r.both_changed])
@@ -209,7 +247,8 @@ def in_progress(r: Repo) -> List[Finding]:
     if not op:
         return []
     files = r.conflicted_files()
-    conflict_steps = resolve_steps(r, files) if files else []
+    conflict_steps = resolve_steps(r, files) if files else still_marked(r) if op != "bisect" else []
+    marked = bool(conflict_steps) and not files
 
     # abort and skip put the files back, also the ones the user has already fixed by hand, and git has no copy of those.
     # A rebase resets every tracked file; the others leave edits alone that are not staged and not part of the conflict.
@@ -240,7 +279,11 @@ def in_progress(r: Repo) -> List[Finding]:
                     "break": "because you put `break` there"}[word]
         why = ("You are %s of a rebase%s. A rebase replays your commits one by one on top of another base, "
                "and it stopped %s." % (where, onbr, stop))
-        if files:
+        if files and planned and r.conflicting_stash():
+            why += " This conflict comes from a stash that you applied since then: 'ours' / HEAD is what you have here, and 'theirs' is the stash."
+            conflict_steps.append(Step(None, "the stash is still in `git stash list`, because git keeps one that did not apply cleanly: drop it "
+                                             "when you have checked that nothing is missing"))
+        elif files and not planned:
             why += (" Careful: during a rebase the words are swapped. 'ours' / HEAD is the branch you are "
                     "rebasing ONTO, and 'theirs' is YOUR commit that is being replayed.")
         cont = [Step("git rebase --continue", "go on to the next commit")]
@@ -272,8 +315,9 @@ def in_progress(r: Repo) -> List[Finding]:
                         "after ======= is the incoming branch.")
             fin = conflict_steps + [Step("git commit", "finishes the merge")]
         else:
-            why = "A merge has no conflicts left but is not finished yet: it needs a commit."
-            fin = [Step("git commit", "finishes the merge")]
+            why = ("A merge is not finished yet. Everything is staged, but a conflict is still in there." if marked else
+                   "A merge has no conflicts left but is not finished yet: it needs a commit.")
+            fin = conflict_steps + [Step("git commit", "finishes the merge")]
         return [Finding("merge", STUCK, "A merge is in progress", why, [
             Option("finish", "Resolve the conflicts and finish the merge" if files else "Finish the merge", SAFE, fin),
             Option("abort", "Give up: undo the merge attempt", LOSES,
@@ -327,10 +371,14 @@ def in_progress(r: Repo) -> List[Finding]:
     if op == "bisect":
         start = r.read("BISECT_START") or "HEAD"  # a branch, or an id
         move = in_the_way(r, "refs/heads/" + start) or in_the_way(r, start)
+        made = int(r.g("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes", start) or 0)
+        if made:
+            move.insert(0, Step("git branch rescued-work", "keeps the %d commit%s you made during the bisect; pick any name that is still free"
+                                % (made, "" if made == 1 else "s")))
         return [Finding("bisect", STUCK, "You are in the middle of a git bisect",
                         "`git bisect` checks out old commits to hunt for a bug, so your files look "
                         "like an older version of the project until you leave bisect mode.",
-                        [Option("reset", "Leave bisect and return to your branch", LOSES if move else SAFE,
+                        [Option("reset", "Leave bisect and return to your branch", LOSES if move and move[-1].cmd is None else SAFE,
                                 move + [Step("git bisect reset", "your branch and files come back")])])]
     return []
 
@@ -454,7 +502,7 @@ def lost_commits(r: Repo, max_age_days: int = 30, include_copies: bool = False) 
         # only when nothing on the current branch would be left behind
         if r.is_ancestor("HEAD", t["sha"]) and not r.operation:
             opts.append(Option("reset-to", "Or move your CURRENT branch to it", LOSES,
-                               in_the_way(r, t["sha"]) + [Step("git reset --hard " + s7, HARD_NOTE)]))
+                               in_the_way(r, t["sha"]) + hidden_edits(r) + [Step("git reset --hard " + s7, HARD_NOTE)]))
         out.append(Finding(
             "lost-commits", CAREFUL,
             "%d commit%s that no branch points to: '%s'" % (n, "" if n == 1 else "s", t["subject"][:50]),
@@ -471,7 +519,7 @@ def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
     main = r.g("symbolic-ref", "-q", "refs/remotes/%s/HEAD" % remote)
     if (name in DEFAULT_BRANCHES or main == "refs/remotes/%s/%s" % (remote, name)) and name != r.branch:  # made with `git switch -c feature origin/main`
         return Option("own-branch", "Push your version to a branch of its own; '%s' on the server stays as it is" % name, SAFE,
-                      [Step("git push -u " + names(remote, pushed(r.branch)))])
+                      [Step("git push -u " + names(remote, own_branch(r)))])
     # Name everything: a bare --force-with-lease trusts the last fetch, which editors do in the background,
     # and with push.default=matching it also pushes other branches.
     lease = "%s:%s" % (pushed(name), r.short(old))
@@ -480,6 +528,19 @@ def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
                   [Step(None, "only do this if nobody else works on this branch: their copy will no longer match"),
                    Step("git push %s %s" % (q("--force-with-lease=" + lease), names(remote, ref)),
                         "stops if the server has anything newer than %s; plain `--force` would delete it" % lease.split(":")[1])])
+
+
+def then_push(r: Repo, dest) -> str:
+    """What to run after the pull. A plain `git push` refuses when the branch has another name than the one it follows."""
+    remote, name = dest
+    if r.pushes_to:
+        return "then push to '%s'. If your old commits are there already, that needs `--force-with-lease` after a rebase" % r.pushes_to
+    if name == r.branch:
+        return "then `git push`"
+    main = r.g("symbolic-ref", "-q", "refs/remotes/%s/HEAD" % remote)
+    if name in DEFAULT_BRANCHES or main == "refs/remotes/%s/%s" % (remote, name):
+        return "then `git push -u %s`, which makes a branch of its own on the server" % names(remote, own_branch(r))
+    return "then `git push %s`" % names(remote, "%s:%s" % (pushed(r.branch), pushed(name)))
 
 
 def newer(r: Repo) -> str:
@@ -546,14 +607,14 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
             "new one." % (behind, "" if behind == 1 else "s"),
             [replace_on_server(r, dest, old, "Replace the old version on the server with yours"),
              Option("server", "Or drop your new version and go back to what the server has", LOSES,
-                    in_the_way(r, "@{u}") + [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE + (
+                    in_the_way(r, "@{u}") + hidden_edits(r) + [Step("git reset --hard " + q(r.upstream_ref if up.startswith("-") else up), HARD_NOTE + (
                         "; also takes %d commit%s off your branch that the server never had" % (extra, "" if extra == 1 else "s")
                         if extra > 0 else ""))])],
         )]
     move = in_the_way(r, "@{u}") if behind else []
     aside = folder_for_file(r) if ahead and behind else []
     move, first = move + aside, in_the_way(r, "@{u}", rebase=True) + aside if ahead and behind else []
-    rebase, merge = pulls(r, "then `git push`" + newer(r) if dest else "")
+    rebase, merge = pulls(r, then_push(r, dest) + newer(r) if dest else "")
     if ahead and behind and not dest:  # it follows another branch of this repository
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
@@ -573,8 +634,9 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
             "You have %d commit%s that the server doesn't, and the server has %d that you don't. "
-            "`git push` will be rejected. Do NOT use `git push --force`: it would delete the other "
-            "%d commit%s from the server.%s" % (ahead, "" if ahead == 1 else "s", behind, behind, "" if behind == 1 else "s", mine),
+            "%sDo NOT use `git push --force`: it would delete the other "
+            "%d commit%s from the server.%s" % (ahead, "" if ahead == 1 else "s", behind,
+                                                "`git push` will be rejected. " if dest[1] == r.branch and not r.pushes_to else "", behind, "" if behind == 1 else "s", mine),
             [Option("rebase", "Put your commits on top of the server's (straight history)", LOSES if first else HISTORY,
                     first + rebase),
              Option("merge", "Or combine both histories with a merge commit", LOSES if move else SAFE,
@@ -599,7 +661,7 @@ def wrong_branch(r: Repo) -> List[Finding]:
     if r.operation or r.branch not in DEFAULT_BRANCHES or not r.upstream_push:  # it can follow a branch in this repository
         return []
     ab = r.ahead_behind()
-    if not ab or ab[0] == 0 or ab[1] != 0:
+    if not ab or ab[0] == 0 or ab[1] != 0 or r.pushes_to and r.on_server:  # pushed to a fork
         return []
     ahead, up = ab[0], r.upstream
     return [Finding(
@@ -710,6 +772,8 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
             opts = [Option("undo", "Undo the commit but keep all its changes staged", HISTORY,
                            [Step("git reset --soft HEAD~1", "to re-do it with a different message: `git commit --amend`")])]
     elif a.startswith("checkout: moving from"):
+        if r.branch is None and r.g("rev-parse", "--show-superproject-working-tree"):
+            return []  # `git submodule update` did that, and going back to a branch changes which commit the project around it uses
         what = "switched branch"
         old = a[len("checkout: moving from "):].split(" to ")[0]
         if r.ok("rev-parse", "-q", "--verify", "refs/heads/" + old):
@@ -725,7 +789,7 @@ def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     elif a.startswith("reset:") and not have_lost and prev != e.sha:  # the same commit: e.g. `git stash`
         what = "ran git reset"
         opts = [Option("undo", "Move the branch back to where it was before", LOSES,
-                       in_the_way(r, prev) + [Step("git reset --hard " + p7, HARD_NOTE)])]
+                       in_the_way(r, prev) + hidden_edits(r) + [Step("git reset --hard " + p7, HARD_NOTE)])]
     if not opts:
         return []
     if r.branch_on_server and a.startswith(("commit", "merge", "rebase", "cherry-pick", "revert")) and "Fast-forward" not in a:

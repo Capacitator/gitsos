@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- Says so when a file is staged with the `<<<<<<<` lines of a conflict still in it, as after `git add .` in the middle of a merge or rebase.
+  Before, it offered `git commit` or `git rebase --continue` without a word about them.
+- Finds lost commits also on a branch that has no commits yet, for example after `git update-ref -d HEAD`.
+- After a pull, prints a push command that works when the branch has another name on the server, and never one that sends a feature branch to main.
+  The advice after an amend could do that with the setting `push.default=upstream`.
+- Keeps commits that you made during a `git bisect`, and explains a stash conflict in the middle of a rebase the right way round.
+- Names files with `--assume-unchanged` before a `git reset --hard`, because `git stash` does not save your edits in them.
+- Better advice for a deleted worktree folder, a sparse checkout, a submodule, and a fork set with `remote.pushDefault`.
+
 ## 0.3.0
 
 - When one side deleted a file and the other edited it, says which side deleted it and gives both commands: keep the file or delete it.

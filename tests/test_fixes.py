@@ -5,6 +5,7 @@ with plain git that the problem is really gone and no work was lost.
 """
 import os
 import shlex
+import shutil
 import subprocess
 import time
 import unittest
@@ -421,6 +422,7 @@ class Fixes(helpers.SandboxCase):
                 self.g(repo, "switch", "-q", "-c", "fix", "origin/" + main)
                 self.g(repo, "commit", "-q", "--amend", "-m", "Add better tests")
                 before = self.g(repo, "rev-parse", "origin/" + main)
+                self.g(repo, "config", "push.default", "upstream" if main == "main" else "simple")
                 f = self.get(repo, "rewritten-after-push")
                 self.assertEqual([o.key for o in f.options], ["own-branch", "server"])
                 self.run_option(repo, f, "own-branch")
@@ -892,6 +894,123 @@ class Fixes(helpers.SandboxCase):
         self.assertNotIn("push", str(f))
         self.run_option(repo, f, "rebase")
         self.assertEqual(self.g(repo, "log", "-2", "--format=%s"), "On topic\nOn main")
+
+    def test_conflict_markers_that_are_staged(self):
+        """`git add .` in the middle of a conflict, and git is happy to commit the <<<<<<< lines."""
+        for name, fid, key in (("merge-conflict", "merge", "finish"), ("rebase-conflict", "rebase", "continue"),
+                               ("cherry-pick-conflict", "cherry-pick", "finish")):
+            with self.subTest(name):
+                repo = self.make(name)
+                self.g(repo, "add", ".")
+                opt = next(o for o in self.get(repo, fid).options if o.key == key)
+                self.assertIn("app.py", opt.steps[0].note)
+                self.assertIn("<<<<<<<", opt.steps[0].note)
+                self.assertNotIn("no conflicts left", str(self.get(repo, fid)))
+                sandbox.write(repo, "app.py", "Title\n=======\nsolved\n")
+                self.g(repo, "add", ".")
+                self.assertNotIn("<<<<<<<", str(next(o for o in self.get(repo, fid).options if o.key == key)))
+
+    def test_lost_commits_on_a_branch_without_commits(self):
+        repo = self.make("wrong-branch")
+        self.g(repo, "update-ref", "-d", "HEAD")
+        f = self.get(repo, "lost-commits")
+        self.assertEqual([o.key for o in f.options], ["rescue"])
+        self.assertNotIn("no lost commits seen", render_text(Repo(repo), self.findings(repo)))
+        self.run_option(repo, f, "rescue")
+        self.assertNotIn("lost-commits", self.ids(repo))
+        repo = self.make("detached-work")
+        self.g(repo, "switch", "-q", "--orphan", "pages")
+        self.run_option(repo, self.get(repo, "lost-commits"), "rescue")
+        repo = self.make("clean")  # nothing is lost here
+        self.g(repo, "switch", "-q", "--orphan", "pages")
+        self.assertNotIn("lost-commits", self.ids(repo))
+
+    def test_push_after_a_pull_when_the_branch_has_another_name(self):
+        def push_command(repo):
+            f = self.get(repo, "diverged")
+            self.assertNotIn("will be rejected", f.why)
+            self.run_option(repo, f, "rebase")
+            note = [s.note for s in f.options[0].steps if s.cmd][-1]
+            sandbox.git(repo, *shlex.split(note.split("`")[1])[1:])
+        repo = self.make("diverged")
+        self.g(repo, "branch", "-m", "trunk")
+        self.g(repo, "config", "push.default", "upstream")
+        self.g(repo, "switch", "-qc", "feature", "--track", "origin/main")
+        self.g(repo, "reset", "-q", "--hard", "trunk")
+        before = self.g(repo, "ls-remote", "origin", "refs/heads/main").split()[0]
+        push_command(repo)  # never feature commits to main
+        self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/main").split()[0], before)
+        self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/feature").split()[0], self.g(repo, "rev-parse", "HEAD"))
+        repo = self.make("diverged")
+        self.g(repo, "push", "-q", "origin", "origin/main:refs/heads/work")
+        self.g(repo, "switch", "-qc", "mine", "main")
+        self.g(repo, "fetch", "-q")
+        self.g(repo, "branch", "-q", "--set-upstream-to=origin/work")
+        push_command(repo)
+        self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/work").split()[0], self.g(repo, "rev-parse", "HEAD"))
+
+    def test_push_to_a_fork(self):
+        repo = self.make("wrong-branch")
+        self.g(repo, "init", "-q", "--bare", "../fork.git")
+        self.g(repo, "remote", "add", "fork", "../fork.git")
+        self.g(repo, "config", "remote.pushDefault", "fork")
+        self.assertIn("commits-on-main", self.ids(repo))
+        self.g(repo, "push", "-q")
+        self.assertNotIn("commits-on-main", self.ids(repo))
+
+    def test_delete_conflict_in_a_sparse_checkout(self):
+        repo = self.make("modify-delete")
+        self.assertNotIn("--sparse", str(self.findings(repo)))
+        self.g(repo, "config", "core.sparseCheckout", "true")
+        self.assertIn("--sparse", self.get(repo, "modify-delete").why)
+        self.assertIn("--sparse", self.get(repo, "merge").options[0].steps[0].note)
+
+    def test_folder_of_a_worktree_that_was_deleted(self):
+        repo = self.make("clean")
+        self.g(repo, "switch", "-qc", "feat")
+        self.g(repo, "switch", "-q", "--detach")
+        there = os.path.join(self.dest, "there")
+        self.g(repo, "worktree", "add", "-q", there, "feat")
+        shutil.rmtree(there)
+        self.run_option(repo, self.get(repo, "detached-head"), "back")
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "feat")
+
+    def test_edits_that_git_was_told_to_ignore(self):
+        repo = self.make("reset-hard")
+        self.assertNotIn("assume-unchanged", str(self.findings(repo)))
+        self.g(repo, "update-index", "--assume-unchanged", "login.py")
+        opt = next(o for o in self.get(repo, "lost-commits").options if o.key == "reset-to")
+        self.assertIn("login.py", opt.steps[0].note)
+        self.assertIsNone(opt.steps[0].cmd)
+
+    def test_stash_conflict_during_a_planned_stop(self):
+        repo = self.make("clean")
+        for text in ("one\n", "two\n"):
+            sandbox.commit(repo, "a.txt", text, text)
+        sandbox.git(repo, "-c", "sequence.editor=sed -i.bak '1s/^pick/edit/'", "rebase", "-i", "HEAD~2")
+        sandbox.write(repo, "a.txt", "stashed\n")
+        self.g(repo, "stash")
+        sandbox.commit(repo, "a.txt", "mine\n", "Another change")
+        sandbox.git(repo, "stash", "pop", check=False)
+        f = self.get(repo, "rebase")
+        self.assertIn("'theirs' is the stash", f.why)
+        self.assertNotIn("rebasing ONTO", f.why)
+        self.assertIn("git stash list", str(f.options[0].steps))
+
+    def test_commit_made_during_a_bisect(self):
+        repo = self.make("bisect")
+        sandbox.commit(repo, "fix.txt", "fix\n", "Fix the bug")
+        made = self.g(repo, "rev-parse", "HEAD")
+        f = self.get(repo, "bisect")
+        self.assertEqual(f.options[0].risk, SAFE)
+        self.run_option(repo, f, "reset")
+        self.assertEqual(self.g(repo, "rev-parse", "rescued-work"), made)
+        self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_fresh_submodule_gets_no_way_back(self):
+        repo, lib = self.with_submodule()
+        self.g(lib, "switch", "-q", "--detach", "HEAD~1")
+        self.assertNotIn("last-action", self.ids(lib))
 
     def test_other_locks(self):
         for name in ("HEAD.lock", "config.lock", "packed-refs.lock", "refs/heads/main.lock"):

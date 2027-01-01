@@ -300,6 +300,26 @@ class Repo:
         return {self.from_here(row[10]): row[1] for row in self._unmerged
                 if row[1] in ("DU", "UD", "AU", "UA", "DD") and "160000" not in row[3:6]}
 
+    def staged_markers(self) -> List[str]:
+        """Files that are staged with the <<<<<<< lines of a conflict still in them, as after `git add .`"""
+        out = run(self.top, "diff", *DIFF_OPTS, "--cached", "--check")[1]
+        found = dict.fromkeys(re.findall(r'^([^"\n].*?):\d+: leftover conflict marker$', out, re.M))
+        # "=======" alone can also be the underline of a title
+        return [self.from_here(f) for f in list(found)[:50]
+                if re.search(rb"^<<<<<<< ", run_raw(self.top, "cat-file", "blob", ":" + f)[1], re.M)]
+
+    @property
+    def assumed_unchanged(self) -> List[str]:
+        """Files with `git update-index --assume-unchanged`: git does not see your edits in them, and still overwrites them."""
+        out = run(self.cwd, "ls-files", "-v", "-z", "--", ":(top)")[1]
+        return [e[2:] for e in out.split("\0") if e[:1] == "h"]
+
+    @property
+    def pushes_to(self) -> str:
+        """The remote that `git push` goes to, if that is another one than the branch follows: a fork."""
+        to = self.setting("branch.%s.pushRemote" % self.branch) or self.setting("remote.pushDefault")
+        return to if to and self.upstream_push and to != self.upstream_push[0] else ""
+
     def without_markers(self, files: List[str]) -> List[str]:
         """Conflicted files that exist but have no <<<<<<< line: git cannot merge a binary file or a symlink, and leaves
         one version there. Or the user has fixed them already."""
@@ -459,8 +479,20 @@ class Repo:
                     except (IndexError, ValueError):
                         continue
                     entries.append(ReflogEntry(f[0], ts, f[2], f[3]))
+            if not entries and not self.head:
+                entries = self._reflog_file()
             self._reflog = entries
         return self._reflog
+
+    def _reflog_file(self) -> List[ReflogEntry]:
+        """On a branch without commits, `git reflog` has nothing to say about HEAD. But what it was at before is still written
+        down: after `git update-ref -d HEAD`, or on a new branch made with `git switch --orphan`."""
+        rows = [re.match(r"[0-9a-f]+ ([0-9a-f]+) .*> (\d+) [-+]\d+\t?(.*)", ln) for ln in (self.read(os.path.join("logs", "HEAD")) or "").split("\n")[-5000:]]
+        rows = [m.groups() for m in rows if m and m.group(1).strip("0")]
+        out = run(self.cwd, "log", "--no-show-signature", "--no-walk", "--ignore-missing", "--stdin", "--format=%H%x1f%s",
+                  stdin="\n".join(dict.fromkeys(sha for sha, _, _ in rows)) + "\n")[1] if rows else ""
+        about = dict(ln.split("\x1f", 1) for ln in out.split("\n") if "\x1f" in ln)
+        return [ReflogEntry(sha, int(ts), action, about[sha]) for sha, ts, action in reversed(rows) if sha in about]
 
     def is_ancestor(self, a: str, b: str) -> bool:
         return self.ok("merge-base", "--is-ancestor", a, b)
@@ -539,7 +571,7 @@ class Repo:
         Amending or rewording a commit keeps the first pair; undoing it and committing the same files again keeps
         the second. A lost commit that shares either pair was replaced, not lost.
         """
-        out = self.g("log", "-n", str(n), "--format=%ct%x1f" + ORIGIN, "HEAD", "--branches", "--remotes", "--") or ""
+        out = self.g("log", "-n", str(n), "--format=%ct%x1f" + ORIGIN, *(["HEAD"] if self.head else []), "--branches", "--remotes", "--") or ""
         found = {}
         for ln in out.split("\n"):
             f = ln.split("\x1f", 3)
