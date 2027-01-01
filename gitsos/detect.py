@@ -78,9 +78,11 @@ def hidden_edits(r: Repo) -> List[Step]:
     """A first step for `git reset --hard`: some edits are neither shown by `git status` nor saved by `git stash`."""
     files = r.assumed_unchanged
     return [Step(None, "first copy %s somewhere else if you edited %s: git was told to ignore edits there (--assume-unchanged), so "
-                       "`git stash` does not save them, and this overwrites them" % (
+                       "`git stash` does not save them, and the next commands throw them away" % (
                            ", ".join(files[:5]) + (" and %d more" % (len(files) - 5) if len(files) > 5 else ""),
-                           "it" if len(files) == 1 else "them"))] if files else []
+                           "it" if len(files) == 1 else "them"))] + [
+        # else git refuses the reset when such a file is another one there
+        Step("git update-index --no-assume-unchanged -- " + b) for b in batches(files)] if files else []
 
 
 def still_marked(r: Repo) -> List[Step]:
@@ -102,9 +104,14 @@ def switch(r: Repo, args: str, target: str, note: str = "") -> List[Step]:
     """`git switch`, which also overwrites ignored files unless told not to."""
     there = r.other_worktree(target) if target.startswith("refs/") else ""
     if there and not os.path.exists(there):
-        return [Step("git worktree prune", "'%s' was open in the folder %s, which does not exist any more; this makes git forget that folder. "
-                     "Not if it is on a drive that is only not connected now" % (target[len("refs/heads/"):], there)),
-                *in_the_way(r, target, "move"), Step("git switch " + args, note)]
+        # no command to paste: a prune also deletes what was staged or committed in a folder that was only moved
+        gone = r.missing_worktrees()
+        others = [p for p in gone if p != there]
+        return [Step(None, "'%s' was open in the folder %s (a git worktree), which is not there any more. If you moved or renamed it, run "
+                           "`git worktree repair NEW-PATH` and go on there. If you deleted it, run `git worktree prune`, which makes git forget "
+                           "%s, and then gitsos again. If it is on a drive that is not connected now, connect that first"
+                     % (target[len("refs/heads/"):], there, "it" if not others else
+                        "every folder that is missing, also " + ", ".join(others[:5]) + (" and more" if len(others) > 5 else "")))]
     if there:
         return [Step(None, "'%s' is open in another folder (a git worktree), and git does not open a branch twice. Go on there: %s"
                      % (target[len("refs/heads/"):], there))]
@@ -281,6 +288,8 @@ def in_progress(r: Repo) -> List[Finding]:
                "and it stopped %s." % (where, onbr, stop))
         if files and planned and r.conflicting_stash():
             why += " This conflict comes from a stash that you applied since then: 'ours' / HEAD is what you have here, and 'theirs' is the stash."
+            conflict_steps.append(Step("git commit", "git does not go on while anything is staged; with `git commit --amend` it becomes part of "
+                                                     "the last commit instead"))
             conflict_steps.append(Step(None, "the stash is still in `git stash list`, because git keeps one that did not apply cleanly: drop it "
                                              "when you have checked that nothing is missing"))
         elif files and not planned:
@@ -371,7 +380,8 @@ def in_progress(r: Repo) -> List[Finding]:
     if op == "bisect":
         start = r.read("BISECT_START") or "HEAD"  # a branch, or an id
         move = in_the_way(r, "refs/heads/" + start) or in_the_way(r, start)
-        made = int(r.g("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes") or 0)
+        first = [start] if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", start) else []  # never a name: it is text from a file
+        made = int(r.g("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes", "--glob=refs/bisect/*", *first) or 0)
         if made:
             move.insert(0, Step("git branch rescued-work", "keeps the %d commit%s you made during the bisect; pick any name that is still free"
                                 % (made, "" if made == 1 else "s")))
@@ -530,7 +540,7 @@ def replace_on_server(r: Repo, dest, old: str, label: str) -> Option:
                         "stops if the server has anything newer than %s; plain `--force` would delete it" % lease.split(":")[1])])
 
 
-def then_push(r: Repo, dest) -> str:
+def then_push(r: Repo, dest, rebased: bool) -> str:
     """What to run after the pull. A plain `git push` refuses when the branch has another name than the one it follows."""
     remote, name = dest
     if r.pushes_to:
@@ -539,7 +549,12 @@ def then_push(r: Repo, dest) -> str:
         return "then `git push`"
     main = r.g("symbolic-ref", "-q", "refs/remotes/%s/HEAD" % remote)
     if name in DEFAULT_BRANCHES or main == "refs/remotes/%s/%s" % (remote, name):
-        return "then `git push -u %s`, which makes a branch of its own on the server" % names(remote, own_branch(r))
+        there = r.g("rev-parse", "-q", "--verify", "refs/remotes/%s/%s" % (remote, r.branch))
+        if not there:
+            return "then `git push -u %s`, which makes a branch of its own on the server" % names(remote, own_branch(r))
+        lease = q("--force-with-lease=%s:%s" % (pushed(r.branch), r.short(there))) + " " if rebased else ""
+        return "then `git push -u %s%s`, to your branch on the server%s" % (lease, names(remote, own_branch(r)), (
+            "; it has your old commits, and this stops if anybody else pushed there" if rebased else ""))
     return "then `git push %s`" % names(remote, "%s:%s" % (pushed(r.branch), pushed(name)))
 
 
@@ -547,7 +562,7 @@ def newer(r: Repo) -> str:
     return "; the pull also overwrites a file that .gitignore lists if the server got one of that name after your last `git fetch`" if r.has_ignored else ""
 
 
-def pulls(r: Repo, note: str = "", more: str = ""):
+def pulls(r: Repo, note: str = "", more: str = "", merge_note: str = ""):
     """The commands for `git pull` as a rebase and as a merge, in a form that also works with your edits and settings."""
     dirty, staged = r.status["modified"] or r.status["staged"], r.status["staged"] or r.promised
     # not --autostash when something is staged: it forgets the staged version of a file that was edited again, or that a
@@ -559,7 +574,7 @@ def pulls(r: Repo, note: str = "", more: str = ""):
     rebase = stash + [Step("git pull --rebase" + (" --autostash" if dirty and not staged else ""), note + (
         "" if merges in (None, "0") else "; leaves out your merge commit%s, with any conflict you resolved in %s" % (
             ("", "it") if merges == "1" else ("s", "them"))))]
-    merge = stash + [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else "") + more, note)]
+    merge = stash + [Step("git pull --no-rebase" + (" --ff" if "only" in (r.setting("merge.ff"), r.setting("pull.ff")) else "") + more, merge_note or note)]
     return rebase, merge
 
 
@@ -614,7 +629,7 @@ def diverged_or_behind(r: Repo) -> List[Finding]:
     move = in_the_way(r, "@{u}") if behind else []
     aside = folder_for_file(r) if ahead and behind else []
     move, first = move + aside, in_the_way(r, "@{u}", rebase=True) + aside if ahead and behind else []
-    rebase, merge = pulls(r, then_push(r, dest) + newer(r) if dest else "")
+    rebase, merge = pulls(r, *([then_push(r, dest, True) + newer(r), "", then_push(r, dest, False) + newer(r)] if dest else []))
     if ahead and behind and not dest:  # it follows another branch of this repository
         return [Finding(
             "diverged", CAREFUL, "Your branch and %s have both moved on" % up,
@@ -680,8 +695,11 @@ def no_upstream(r: Repo) -> List[Finding]:
         return []
     if r.upstream_push:
         return []  # git knows where it goes, but the branch is not there: usually merged and deleted on the server
-    remote = "origin" if "origin" in r.remotes else r.remotes[0]
+    fork = r.push_remote
+    remote = fork or ("origin" if "origin" in r.remotes else r.remotes[0])
     there = "%s/%s" % (remote, r.branch)
+    if fork and r.is_ancestor("HEAD", "refs/remotes/" + there):
+        return []  # pushed, and `git push` knows where to go
     if r.ok("rev-parse", "-q", "--verify", "refs/remotes/" + there):  # pushed without -u
         return [Finding(
             "no-upstream", TIP, "'%s' does not know that it belongs to '%s'" % (r.branch, there),
@@ -690,6 +708,7 @@ def no_upstream(r: Repo) -> List[Finding]:
         )]
     return [Finding(
         "no-upstream", TIP, "'%s' is not on %s yet" % (r.branch, remote),
+        "`git push` goes to '%s', as your settings say." % fork if fork else
         "A plain `git push` will fail with \"has no upstream branch\" until you tell git where this branch goes.",
         [Option("push", "Push it and remember where it goes", SAFE,
                 [Step("git push -u " + names(remote, pushed(r.branch)))])],
@@ -719,7 +738,7 @@ def staged_by_mistake(r: Repo) -> List[Finding]:
 
 def last_action(r: Repo, have_lost: bool) -> List[Finding]:
     log = r.reflog
-    if not log or r.operation or r.now - log[0].ts > 86400:
+    if not r.head or not log or r.operation or r.now - log[0].ts > 86400:
         return []
     e = log[0]
     prev = log[1].sha if len(log) > 1 else None

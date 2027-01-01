@@ -9,7 +9,7 @@
   The advice after an amend could do that with the setting `push.default=upstream`.
 - Keeps commits that you made during a `git bisect`, and explains a stash conflict in the middle of a rebase the right way round.
 - Names files with `--assume-unchanged` before a `git reset --hard`, because `git stash` does not save your edits in them.
-- Better advice for a deleted worktree folder, a sparse checkout, a submodule, and a fork set with `remote.pushDefault`.
+- Better advice for a worktree folder that was moved or deleted, a sparse checkout, a submodule, and a fork set with `remote.pushDefault`.
 
 ## 0.3.0
 

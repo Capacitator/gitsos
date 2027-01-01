@@ -317,9 +317,24 @@ class Repo:
     @property
     def pushes_to(self) -> str:
         """The remote that `git push` goes to, if that is another one than the branch follows: a fork."""
-        to = self.setting("branch.%s.pushRemote" % self.branch) or self.setting("remote.pushDefault")
+        to = self.push_remote
         return to if to and self.upstream_push and to != self.upstream_push[0] else ""
 
+    @property
+    def push_remote(self) -> str:
+        """The remote that the settings name for `git push`, or ""."""
+        to = self.setting("branch.%s.pushRemote" % self.branch) or self.setting("remote.pushDefault")
+        return to if to in self.remotes else ""
+
+    def missing_worktrees(self) -> List[str]:
+        """Folders of linked worktrees that are not there any more: deleted, moved, or on a drive that is not connected."""
+        home = os.path.join(self.cwd, self.g("rev-parse", "--git-common-dir") or ".git", "worktrees")
+        found = []
+        for name in sorted(os.listdir(home)) if os.path.isdir(home) else []:
+            path = os.path.dirname(self.read(os.path.join(home, name, "gitdir")) or "")
+            if path and os.path.isabs(path) and not os.path.exists(path):
+                found.append(path)
+        return found
     def without_markers(self, files: List[str]) -> List[str]:
         """Conflicted files that exist but have no <<<<<<< line: git cannot merge a binary file or a symlink, and leaves
         one version there. Or the user has fixed them already."""
@@ -487,12 +502,12 @@ class Repo:
     def _reflog_file(self) -> List[ReflogEntry]:
         """On a branch without commits, `git reflog` has nothing to say about HEAD. But what it was at before is still written
         down: after `git update-ref -d HEAD`, or on a new branch made with `git switch --orphan`."""
-        rows = [re.match(r"[0-9a-f]+ ([0-9a-f]+) .*> (\d+) [-+]\d+\t?(.*)", ln) for ln in (self.read(os.path.join("logs", "HEAD")) or "").split("\n")[-5000:]]
+        rows = [re.match(r"[0-9a-f]+ ([0-9a-f]+) [^\t]*> (\d{1,12}) [-+]\d{4}(?:\t(.*))?$", ln) for ln in (self.read(os.path.join("logs", "HEAD")) or "").split("\n")[-5000:]]
         rows = [m.groups() for m in rows if m and m.group(1).strip("0")]
         out = run(self.cwd, "log", "--no-show-signature", "--no-walk", "--ignore-missing", "--stdin", "--format=%H%x1f%s",
                   stdin="\n".join(dict.fromkeys(sha for sha, _, _ in rows)) + "\n")[1] if rows else ""
         about = dict(ln.split("\x1f", 1) for ln in out.split("\n") if "\x1f" in ln)
-        return [ReflogEntry(sha, int(ts), action, about[sha]) for sha, ts, action in reversed(rows) if sha in about]
+        return [ReflogEntry(sha, int(ts), action or "", about[sha]) for sha, ts, action in reversed(rows) if sha in about]
 
     def is_ancestor(self, a: str, b: str) -> bool:
         return self.ok("merge-base", "--is-ancestor", a, b)

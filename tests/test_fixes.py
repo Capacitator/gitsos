@@ -916,8 +916,13 @@ class Fixes(helpers.SandboxCase):
         f = self.get(repo, "lost-commits")
         self.assertEqual([o.key for o in f.options], ["rescue"])
         self.assertNotIn("no lost commits seen", render_text(Repo(repo), self.findings(repo)))
+        self.assertNotIn("last-action", self.ids(repo))  # nothing to undo here: that was another branch
         self.run_option(repo, f, "rescue")
         self.assertNotIn("lost-commits", self.ids(repo))
+        repo = self.make("clean")
+        sandbox.commit(repo, "a.py", "x\n", "Allow a range -> 10 -2000 in the parser")
+        self.g(repo, "update-ref", "-d", "HEAD")
+        self.assertIn("Allow a range", self.get(repo, "lost-commits").title)
         repo = self.make("detached-work")
         sandbox.commit(repo, "more.py", "x = 1\n", "More")  # two: one that is made in the same second as another looks like a copy of it
         self.g(repo, "switch", "-q", "--orphan", "pages")
@@ -942,6 +947,16 @@ class Fixes(helpers.SandboxCase):
         push_command(repo)  # never feature commits to main
         self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/main").split()[0], before)
         self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/feature").split()[0], self.g(repo, "rev-parse", "HEAD"))
+        for key in ("rebase", "merge"):  # the branch is on the server already
+            repo = self.make("diverged")
+            self.g(repo, "switch", "-qc", "feature", "--track", "origin/main")
+            self.g(repo, "reset", "-q", "--hard", "main")
+            self.g(repo, "push", "-q", "origin", "feature")
+            f = self.get(repo, "diverged")
+            self.run_option(repo, f, key)
+            note = [s.note for s in next(o for o in f.options if o.key == key).steps if s.cmd][-1]
+            self.g(repo, *shlex.split(note.split("`")[1])[1:])
+            self.assertEqual(self.g(repo, "ls-remote", "origin", "refs/heads/feature").split()[0], self.g(repo, "rev-parse", "HEAD"))
         repo = self.make("diverged")
         self.g(repo, "push", "-q", "origin", "origin/main:refs/heads/work")
         self.g(repo, "switch", "-qc", "mine", "main")
@@ -958,6 +973,13 @@ class Fixes(helpers.SandboxCase):
         self.assertIn("commits-on-main", self.ids(repo))
         self.g(repo, "push", "-q")
         self.assertNotIn("commits-on-main", self.ids(repo))
+        self.g(repo, "switch", "-qc", "topic")
+        sandbox.commit(repo, "t.py", "x\n", "Topic")
+        f = self.get(repo, "no-upstream")
+        self.assertNotIn("will fail", f.why)
+        self.assertIn(" fork ", f.options[0].steps[0].cmd)
+        self.g(repo, "push", "-q")
+        self.assertNotIn("no-upstream", self.ids(repo))
 
     def test_delete_conflict_in_a_sparse_checkout(self):
         repo = self.make("modify-delete")
@@ -966,23 +988,37 @@ class Fixes(helpers.SandboxCase):
         self.assertIn("--sparse", self.get(repo, "modify-delete").why)
         self.assertIn("--sparse", self.get(repo, "merge").options[0].steps[0].note)
 
-    def test_folder_of_a_worktree_that_was_deleted(self):
+    def test_folder_of_a_worktree_that_is_gone(self):
         repo = self.make("clean")
         self.g(repo, "switch", "-qc", "feat")
         self.g(repo, "switch", "-q", "--detach")
-        there = os.path.join(self.dest, "there")
+        there, other = os.path.join(self.dest, "there"), os.path.join(self.dest, "other")
         self.g(repo, "worktree", "add", "-q", there, "feat")
-        shutil.rmtree(there)
+        self.g(repo, "worktree", "add", "-q", "--detach", other)
+        os.rename(there, there + "2")
+        os.rename(other, other + "2")
+        step, = next(o for o in self.get(repo, "detached-head").options if o.key == "back").steps
+        self.assertIsNone(step.cmd)  # a prune would lose what is staged in a folder that was only moved
+        self.assertIn("git worktree repair", step.note)
+        self.assertIn("other", step.note)
+        self.g(repo, "worktree", "prune")
         self.run_option(repo, self.get(repo, "detached-head"), "back")
         self.assertEqual(self.g(repo, "branch", "--show-current"), "feat")
 
     def test_edits_that_git_was_told_to_ignore(self):
-        repo = self.make("reset-hard")
+        repo = self.make("clean")
         self.assertNotIn("assume-unchanged", str(self.findings(repo)))
-        self.g(repo, "update-index", "--assume-unchanged", "login.py")
-        opt = next(o for o in self.get(repo, "lost-commits").options if o.key == "reset-to")
-        self.assertIn("login.py", opt.steps[0].note)
+        for text in ("one\n", "two\n"):
+            sandbox.commit(repo, "config.ini", text, text)
+        self.g(repo, "reset", "-q", "--hard", "HEAD~1")
+        self.g(repo, "update-index", "--assume-unchanged", "config.ini")
+        sandbox.write(repo, "config.ini", "mine\n")
+        f = self.get(repo, "lost-commits")
+        opt = next(o for o in f.options if o.key == "reset-to")
+        self.assertIn("config.ini", opt.steps[0].note)
         self.assertIsNone(opt.steps[0].cmd)
+        self.run_option(repo, f, "reset-to")
+        self.assertEqual(read(os.path.join(repo, "config.ini")), "two\n")
 
     def test_stash_conflict_during_a_planned_stop(self):
         repo = self.make("clean")
@@ -997,6 +1033,12 @@ class Fixes(helpers.SandboxCase):
         self.assertIn("'theirs' is the stash", f.why)
         self.assertNotIn("rebasing ONTO", f.why)
         self.assertIn("git stash list", str(f.options[0].steps))
+        sandbox.write(repo, "a.txt", "solved\n")
+        for step in f.options[0].steps[:-1]:  # to the end, where the next commit can have a conflict of its own
+            if step.cmd:
+                self.g(repo, *shlex.split(step.cmd)[1:], *(["-m", "Solved"] if step.cmd == "git commit" else []))
+        sandbox.git(repo, "rebase", "--continue", check=False)
+        self.assertNotIn("stash that you applied", str(self.findings(repo)))
 
     def test_commit_made_during_a_bisect(self):
         repo = self.make("bisect")
@@ -1007,6 +1049,15 @@ class Fixes(helpers.SandboxCase):
         self.run_option(repo, f, "reset")
         self.assertEqual(self.g(repo, "rev-parse", "rescued-work"), made)
         self.assertEqual(self.g(repo, "branch", "--show-current"), "main")
+
+    def test_bisect_of_commits_without_a_branch(self):
+        repo = self.make("clean")
+        for i in range(6):
+            sandbox.commit(repo, "a.py", "x = %d\n" % i, "Step %d" % i)
+        bad = self.g(repo, "rev-parse", "HEAD")
+        self.g(repo, "reset", "-q", "--hard", "origin/main")
+        self.g(repo, "bisect", "start", bad, "main")
+        self.assertNotIn("rescued", str(self.get(repo, "bisect").options))
 
     def test_fresh_submodule_gets_no_way_back(self):
         repo, lib = self.with_submodule()
